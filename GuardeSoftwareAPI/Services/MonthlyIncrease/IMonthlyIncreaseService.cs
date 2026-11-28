@@ -9,5 +9,8 @@ namespace GuardeSoftwareAPI.Services.monthlyIncrease
         Task<MonthlyIncreaseSetting> CreateSettingAsync(CreateMonthlyIncreaseDTO dto);
         Task<bool> UpdateSettingAsync(int id, UpdateMonthlyIncreaseDTO dto);
         Task<bool> DeleteSettingAsync(int id);
+        Task<MonthlyIncreaseDefaultDto> GetDefaultAsync();
+        Task UpdateDefaultAsync(UpdateMonthlyIncreaseDefaultDto dto);
+        Task<EffectiveMonthlyIncreaseDto> GetEffectiveForMonthAsync(string month);
     }
 }

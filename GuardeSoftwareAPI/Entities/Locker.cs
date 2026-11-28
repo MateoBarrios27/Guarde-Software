@@ -26,6 +26,6 @@ namespace GuardeSoftwareAPI.Entities
     {
         public int Id { get; set; }
         public string FullName { get; set; } = string.Empty;
-        public int PaymentIdentifier { get; set; }
+        public decimal PaymentIdentifier { get; set; }
     }
 }

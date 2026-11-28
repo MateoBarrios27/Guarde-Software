@@ -468,7 +468,8 @@ namespace GuardeSoftwareAPI.Dao
                     ISNULL(step1.UI_CurrentRent, ISNULL(cr.CurrentRent, 0)) AS CurrentRent,
                     ISNULL(ll.LockerIdentifiers, '') AS locker_identifiers,
                     ISNULL(step1.UI_InterestAmount, 0) AS InterestAmount,
-                    latest_cmb.MonthYearDB AS LastGeneratedMonthYear,
+                    lastRentMonth.MonthYearDB AS LastGeneratedMonthYear,
+                    CAST(ISNULL(lastRentMonth.Pending, 0) AS BIT) AS LastRentPending,
                     step1.LastBalanceDate AS NextPaymentDay
                 FROM rentals r
                 INNER JOIN clients c ON r.client_id = c.client_id
@@ -490,6 +491,14 @@ namespace GuardeSoftwareAPI.Dao
                     WHERE cmb.rental_id = r.rental_id
                     ORDER BY cmb.id DESC
                 ) latest_cmb
+                -- Último mes con alquiler debitado (pagado o no): inicio de un cobro nuevo.
+                OUTER APPLY (
+                    SELECT TOP 1 MonthYearDB = cmb.month_year,
+                        Pending = CASE WHEN ISNULL(cmb.unpaid_rent, 0) > 0 THEN 1 ELSE 0 END
+                    FROM client_month_balances cmb
+                    WHERE cmb.rental_id = r.rental_id AND ISNULL(cmb.monthly_debits, 0) > 0
+                    ORDER BY TRY_CONVERT(date, '01/' + cmb.month_year, 103) DESC
+                ) lastRentMonth
                 OUTER APPLY (
                     SELECT TOP 1
                         Id = cmb.id,

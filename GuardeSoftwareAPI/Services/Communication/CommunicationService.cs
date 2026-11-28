@@ -778,7 +778,7 @@ namespace GuardeSoftwareAPI.Services.communication
             await command.ExecuteNonQueryAsync();
         }
         
-        public async Task<List<ClientCommunicationDto>> GetCommunicationsByClientIdAsync(int clientId)
+        public async Task<List<ClientCommunicationDto>> GetCommunicationsByClientIdAsync(int clientId, bool excludeStatements = false)
         {
             if (clientId <= 0)
             {
@@ -787,7 +787,7 @@ namespace GuardeSoftwareAPI.Services.communication
             }
             try
             {
-                return await _communicationDao.GetCommunicationsByClientIdAsync(clientId);
+                return await _communicationDao.GetCommunicationsByClientIdAsync(clientId, excludeStatements);
             }
             catch (Exception ex)
             {
@@ -801,9 +801,9 @@ namespace GuardeSoftwareAPI.Services.communication
             return await _communicationDao.GetClientsForSelectorAsync();
         }
 
-        public async Task<string?> GetDispatchContentAsync(int dispatchId)
+        public async Task<string?> GetDispatchContentAsync(int dispatchId, bool excludeStatements = false)
         {
-            return await _communicationDao.GetDispatchContentAsync(dispatchId);
+            return await _communicationDao.GetDispatchContentAsync(dispatchId, excludeStatements);
         }
     }
 }

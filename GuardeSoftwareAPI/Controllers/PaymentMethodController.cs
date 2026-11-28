@@ -2,6 +2,7 @@ using System.Threading.Tasks;
 using GuardeSoftwareAPI.Dtos.PaymentMethod;
 using GuardeSoftwareAPI.Entities;
 using GuardeSoftwareAPI.Services.paymentMethod;
+using GuardeSoftwareAPI.Middleware;
 using Microsoft.AspNetCore.Authorization;
 using Microsoft.AspNetCore.Mvc;
 
@@ -21,6 +22,7 @@ namespace GuardeSoftwareAPI.Controllers
         }
 
         [HttpGet]
+        [ObserverAccess]
         public async Task<ActionResult<List<PaymentMethod>>> GetPaymentMethods()
         {
             try

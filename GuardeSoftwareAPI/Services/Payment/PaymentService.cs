@@ -423,7 +423,7 @@ namespace GuardeSoftwareAPI.Services.payment
             await daoRental.ResetUnpaidMonthsTransactionAsync(rental.Id, connection, transaction);
         }
 
-        string smartConcept = await BuildSmartPaymentConceptAsync(
+        var (smartConcept, receiptLines) = await BuildSmartPaymentConceptAsync(
             rental.Id,
             paymentId,
             connection,
@@ -431,6 +431,7 @@ namespace GuardeSoftwareAPI.Services.payment
         if (!string.IsNullOrWhiteSpace(smartConcept))
         {
             dto.Concept = smartConcept;
+            dto.ReceiptLines = receiptLines;
         }
 
         await OfflinePaymentReceiptStore.SaveAsync(dto, paymentId, connection, transaction);
@@ -1040,7 +1041,7 @@ namespace GuardeSoftwareAPI.Services.payment
             return Convert.ToInt32(await command.ExecuteScalarAsync()) == 1;
         }
 
-        private static async Task<string> BuildSmartPaymentConceptAsync(
+        private static async Task<(string Concept, List<PaymentReceiptLine> Lines)> BuildSmartPaymentConceptAsync(
             int rentalId,
             int paymentId,
             SqlConnection connection,
@@ -1078,18 +1079,24 @@ namespace GuardeSoftwareAPI.Services.payment
                 .FirstOrDefault();
             if (primaryCredit == null)
             {
-                return string.Empty;
+                return (string.Empty, []);
             }
 
             var allocation = PaymentAllocationEngine.Allocate(movements);
-            var allocations = allocation.Allocations.Where(a => a.CreditId == primaryCredit.Id)
-                .Select(a => new PaymentConceptAllocation
-                {
-                    Concept = a.Concept, Amount = a.Amount, IsPartial = a.IsPartial
-                }).ToList();
+            // «(Planificado)» es un dato interno del débito; no va en el concepto del cobro.
+            var lines = allocation.Allocations.Where(a => a.CreditId == primaryCredit.Id)
+                .Select(a => new PaymentReceiptLine(
+                    a.Concept.Replace(" (Planificado)", string.Empty, StringComparison.OrdinalIgnoreCase)
+                        + (a.IsPartial ? " (parcial)" : string.Empty),
+                    a.Amount))
+                .ToList();
             decimal unusedPrimaryCredit = allocation.UnallocatedCredits.GetValueOrDefault(primaryCredit.Id);
+            if (unusedPrimaryCredit > 0m)
+            {
+                lines.Add(new PaymentReceiptLine("Saldo a favor", unusedPrimaryCredit));
+            }
 
-            string smartConcept = ComposeSmartPaymentConcept(allocations, unusedPrimaryCredit);
+            string smartConcept = ComposeSmartPaymentConcept(lines);
             const string updateQuery = @"
                 UPDATE account_movements
                 SET concept = @concept
@@ -1099,63 +1106,38 @@ namespace GuardeSoftwareAPI.Services.payment
             updateCommand.Parameters.Add(new SqlParameter("@movement_id", SqlDbType.Int) { Value = primaryCredit.Id });
             await updateCommand.ExecuteNonQueryAsync();
 
-            return smartConcept;
+            return (smartConcept, lines);
         }
 
-        private static string ComposeSmartPaymentConcept(
-            IReadOnlyCollection<PaymentConceptAllocation> allocations,
-            decimal unusedCredit)
+        /// <summary>
+        /// «Concepto: $ importe» separados por «; ». El recibo separa por ese formato
+        /// (receipt-concepts.ts); si no entran en la columna, cierra con «+N conceptos».
+        /// </summary>
+        private static string ComposeSmartPaymentConcept(IReadOnlyList<PaymentReceiptLine> lines)
         {
-            var culture = new CultureInfo("es-AR");
-            var fragments = allocations
-                .Select(allocation => $"{allocation.Concept}: $ {allocation.Amount.ToString("N2", culture)}{(allocation.IsPartial ? " (parcial)" : string.Empty)}")
-                .ToList();
-
-            if (unusedCredit > 0m)
-            {
-                fragments.Add($"Saldo a favor: $ {unusedCredit.ToString("N2", culture)}");
-            }
-
-            if (fragments.Count == 0)
+            const int maxLength = 255;
+            if (lines.Count == 0)
             {
                 return "Pago recibido sin deuda pendiente para imputar";
             }
 
-            const string prefix = "Pago aplicado a ";
-            var selected = new List<string>();
-            foreach (var fragment in fragments)
-            {
-                string candidate = prefix + string.Join("; ", selected.Append(fragment));
-                if (candidate.Length > 255)
-                {
-                    if (selected.Count == 0)
-                    {
-                        selected.Add(fragment[..Math.Min(fragment.Length, 255 - prefix.Length)]);
-                    }
-                    break;
-                }
-                selected.Add(fragment);
-            }
+            var culture = new CultureInfo("es-AR");
+            var fragments = lines
+                .Select(line => $"{line.Description}: $ {line.Amount.ToString("N2", culture)}")
+                .ToList();
 
-            int omitted = fragments.Count - selected.Count;
-            string result = prefix + string.Join("; ", selected);
-            if (omitted > 0)
+            for (int included = fragments.Count; included > 0; included--)
             {
-                string suffix = $"; +{omitted} concepto{(omitted == 1 ? string.Empty : "s")}";
-                if (result.Length + suffix.Length <= 255)
+                int omitted = fragments.Count - included;
+                string candidate = string.Join("; ", fragments.Take(included))
+                    + (omitted > 0 ? $"; +{omitted} concepto{(omitted == 1 ? string.Empty : "s")}" : string.Empty);
+                if (candidate.Length <= maxLength)
                 {
-                    result += suffix;
+                    return candidate;
                 }
             }
 
-            return result.Length <= 255 ? result : result[..255];
-        }
-
-        private sealed class PaymentConceptAllocation
-        {
-            public string Concept { get; init; } = string.Empty;
-            public decimal Amount { get; init; }
-            public bool IsPartial { get; init; }
+            return fragments[0][..Math.Min(fragments[0].Length, maxLength)];
         }
 
         private static async Task<bool> HasPendingPlannedDebitsAsync(

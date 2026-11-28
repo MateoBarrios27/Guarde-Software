@@ -1,5 +1,6 @@
 using GuardeSoftwareAPI.Dtos.Statistics;
 using GuardeSoftwareAPI.Services.statistics;
+using GuardeSoftwareAPI.Middleware;
 using Microsoft.AspNetCore.Authorization;
 using Microsoft.AspNetCore.Mvc;
 
@@ -28,6 +29,7 @@ namespace GuardeSoftwareAPI.Controllers
         }
 
         [HttpGet("client-statistics")]
+        [ObserverAccess]
         public async Task<IActionResult> GetStatistics()
         {
             try

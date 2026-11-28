@@ -13,10 +13,10 @@ public class ClientProjectedNextMonthDto
     // Total the projected statement asks the client to pay (includes the payment
     // identifier cents; zero when there is nothing to pay).
     public decimal StatementTotal { get; set; }
-    // Increase included in CurrentRent (null when none) and whether an increase is due
-    // but the month has no configured percentage (the current rent is shown instead).
+    // Increase included in CurrentRent (null when none) and whether it is the default
+    // percentage because the month has none of its own.
     public decimal? IncreasePercentage { get; set; }
-    public bool IncreasePercentageMissing { get; set; }
+    public bool IncreaseFromDefault { get; set; }
 }
 
 public class ClientProjectedNextMonthResultDto

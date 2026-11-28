@@ -134,7 +134,7 @@ namespace GuardeSoftwareAPI.Dao
             return result == DBNull.Value ? null : result.ToString();
         }
 
-        public async Task<bool> IsObserverAsync(int userId)
+        public async Task<string?> GetActiveBusinessUserTypeAsync(int userId)
         {
             const string query = @"
                 SELECT TOP (1) ut.name
@@ -150,8 +150,7 @@ namespace GuardeSoftwareAPI.Dao
             ];
 
             object result = await accessDB.ExecuteScalarAsync(query, parameters);
-            return result != DBNull.Value
-                && string.Equals(result.ToString(), "Observador", StringComparison.OrdinalIgnoreCase);
+            return result is DBNull ? null : result.ToString();
         }
 
     }

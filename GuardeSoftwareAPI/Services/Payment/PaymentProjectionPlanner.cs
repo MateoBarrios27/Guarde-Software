@@ -117,10 +117,18 @@ public static class PaymentProjectionPlanner
         {
             // Match the chosen coverage window. Existing planned periods are never
             // duplicated and a selected advance never adds an extra trailing rent.
+            // The window starts at the first unpaid month. A settled rent for the
+            // payment month (or a later one) is never counted as an advanced month.
             var previousLast = before.Rows.LastOrDefault(row => row.MonthlyDebits > 0);
-            var coverageStart = previousLast != null
-                && previousLast.Balance - previousLast.Paid - previousLast.AdvancedPayment > 0m
-                ? Month(previousLast) : paymentMonth;
+            var coverageStart = paymentMonth;
+            if (previousLast != null)
+            {
+                // Only unpaid rent holds the window: pending interest does not.
+                if (previousLast.UnpaidRent > 0m)
+                    coverageStart = Month(previousLast);
+                else if (Month(previousLast) >= paymentMonth)
+                    coverageStart = Month(previousLast).AddMonths(1);
+            }
             var coverageEnd = coverageStart.AddMonths(dto.AdvanceMonths!.Value - 1);
             var chosen = new List<ProjectedRentDebit>();
             for (var month = nextMonth; month <= coverageEnd; month = month.AddMonths(1))

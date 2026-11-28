@@ -344,17 +344,23 @@ namespace GuardeSoftwareAPI.Services.accountMovement {
                 paymentMethodName = reader.GetString(1);
             }
 
-            var percentage = await _daoMonthlyIncrease.GetIncreasePercentageForMonthAsync(monthStart, connection, transaction);
-            if (!percentage.HasValue || percentage.Value <= 0m)
+            var increase = await _daoMonthlyIncrease.GetEffectiveIncreaseForMonthAsync(monthStart, connection, transaction);
+            if (increase.Percentage <= 0m)
             {
-                _logger.LogWarning("Rental ID {RentalId} cumple la condición de aumento omitido para {Month}, pero no hay un porcentaje mensual configurado.",
+                _logger.LogWarning("Rental ID {RentalId} cumple la condición de aumento omitido para {Month}, pero el porcentaje efectivo de ese mes es 0 %.",
                     rentalId, monthStart.ToString("MM/yyyy", CultureInfo.InvariantCulture));
                 return currentAmount;
             }
 
+            if (increase.FromDefault)
+            {
+                _logger.LogInformation("Rental ID {RentalId}: {Month} no tiene aumento propio; se usa el predeterminado ({Percentage}%).",
+                    rentalId, monthStart.ToString("MM/yyyy", CultureInfo.InvariantCulture), increase.Percentage);
+            }
+
             // Same rule the operator gets in Finanzas: rounded UP to the payment method's unit
             // (cash: thousands; any other method: hundreds), not to the nearest thousand.
-            var increasedAmount = RentIncreaseRule.Apply(currentAmount, percentage.Value, paymentMethodName);
+            var increasedAmount = RentIncreaseRule.Apply(currentAmount, increase.Percentage, paymentMethodName);
             var latestHistory = await _rentalAmountHistoryService.GetLatestRentalAmountHistoryTransactionAsync(
                 rentalId, connection, transaction);
             if (latestHistory == null)
@@ -375,7 +381,7 @@ namespace GuardeSoftwareAPI.Services.accountMovement {
 
             _logger.LogInformation(
                 "Aumento mensual omitido aplicado automáticamente a Rental ID {RentalId}: {Percentage}% sobre {PreviousAmount}; nuevo importe {NewAmount}; próximo ancla {NextAnchor}.",
-                rentalId, percentage.Value, currentAmount, increasedAmount, nextIncreaseAnchor.ToString("yyyy-MM-dd", CultureInfo.InvariantCulture));
+                rentalId, increase.Percentage, currentAmount, increasedAmount, nextIncreaseAnchor.ToString("yyyy-MM-dd", CultureInfo.InvariantCulture));
 
             return increasedAmount > currentAmount ? increasedAmount : currentAmount;
         }

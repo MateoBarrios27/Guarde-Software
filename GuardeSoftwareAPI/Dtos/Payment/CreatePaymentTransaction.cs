@@ -46,5 +46,10 @@ namespace GuardeSoftwareAPI.Dtos.Payment
         public string? OfflineRequestHash { get; set; }
         [System.Text.Json.Serialization.JsonIgnore]
         public int? RegisteredPaymentId { get; set; }
+        // Detalle completo de la imputación para el recibo (el concepto guardado puede abreviarse).
+        [System.Text.Json.Serialization.JsonIgnore]
+        public List<PaymentReceiptLine>? ReceiptLines { get; set; }
     }
+
+    public sealed record PaymentReceiptLine(string Description, decimal Amount);
 }

@@ -17,7 +17,7 @@ namespace GuardeSoftwareAPI.Services.locker
 		Task<Locker> CreateLocker(Locker locker);
 		Task<bool> SetRentalTransactionAsync(int rentalId, List<int> lockerIds, SqlConnection connection, SqlTransaction transaction);
 		Task<List<GetLockerClientDetailDTO>> GetLockersByClientIdAsync(int clientId);
-		Task<bool> DeleteLocker(int id);
+		Task<bool> DeleteLocker(int id, bool requireUnassigned = false);
 		Task<bool> IsLockerAvailableAsync(int lockerId, SqlConnection connection, SqlTransaction transaction);
 		Task<bool> UpdateLocker(int lockerId, UpdateLockerDto dto);
 		Task<bool> UpdateLockerStatus(int lockerId, UpdateLockerStatusDto dto);

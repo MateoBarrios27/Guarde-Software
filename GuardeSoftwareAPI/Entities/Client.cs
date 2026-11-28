@@ -25,6 +25,7 @@ namespace GuardeSoftwareAPI.Entities
         public decimal? PendingSurcharge { get; set; }
         public decimal? InterestAmount { get; set; }
         public string? LastGeneratedMonthYear { get; set; }
+        public bool? LastRentPending { get; set; }
         public DateTime? NextPaymentDay { get; set; }
         public decimal? PlannedPaymentAmount { get; set; }
         public bool HasPlannedPayment { get; set; }

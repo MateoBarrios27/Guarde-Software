@@ -1,5 +1,6 @@
 using Microsoft.AspNetCore.Mvc;
 using GuardeSoftwareAPI.Dtos.Communication;
+using GuardeSoftwareAPI.Middleware;
 using GuardeSoftwareAPI.Services.communication;
 using GuardeSoftwareAPI.Services.activityLog;
 using GuardeSoftwareAPI.Entities;
@@ -30,19 +31,29 @@ namespace GuardeSoftwareAPI.Controllers
             _logger = logger;
         }
 
+        // Account statements carry amounts, so the Observer never receives them.
+        private static bool IsStatement(CommunicationDto communication) =>
+            communication.IsAccountStatement || communication.IsNextMonthStatement;
+
         [HttpGet]
+        [ObserverAccess]
         public async Task<IActionResult> GetCommunications()
         {
             var data = await _communicationService.GetCommunications();
-            return Ok(data);
+            return Ok(ObserverAccessMiddleware.IsObserver(HttpContext)
+                ? data.Where(communication => !IsStatement(communication)).ToList()
+                : data);
         }
         
         [HttpGet("{id}")]
+        [ObserverAccess]
         public async Task<IActionResult> GetCommunicationById(int id)
         {
             try
             {
                 var data = await _communicationService.GetCommunicationById(id);
+                if (ObserverAccessMiddleware.IsObserver(HttpContext) && IsStatement(data))
+                    return NotFound(new { message = "No encontramos ese comunicado." });
                 return Ok(data);
             }
             catch (Exception ex)
@@ -52,9 +63,11 @@ namespace GuardeSoftwareAPI.Controllers
         }
 
         [HttpGet("dispatch/{dispatchId}/content")]
+        [ObserverAccess]
         public async Task<IActionResult> GetDispatchContent(int dispatchId)
         {
-            var content = await _communicationService.GetDispatchContentAsync(dispatchId);
+            var content = await _communicationService.GetDispatchContentAsync(
+                dispatchId, excludeStatements: ObserverAccessMiddleware.IsObserver(HttpContext));
             if (content == null)
                 return NotFound(new { message = "No hay contenido guardado para este envío." });
             return Ok(new { content });
@@ -173,6 +186,7 @@ namespace GuardeSoftwareAPI.Controllers
         }
 
         [HttpGet("client/{clientId}")]
+        [ObserverAccess]
         public async Task<IActionResult> GetCommunicationsByClientId(int clientId)
         {
             if (clientId <= 0)
@@ -182,7 +196,8 @@ namespace GuardeSoftwareAPI.Controllers
 
             try
             {
-                var communications = await _communicationService.GetCommunicationsByClientIdAsync(clientId);
+                var communications = await _communicationService.GetCommunicationsByClientIdAsync(
+                    clientId, excludeStatements: ObserverAccessMiddleware.IsObserver(HttpContext));
                 return Ok(communications);
             }
             catch (Exception ex)

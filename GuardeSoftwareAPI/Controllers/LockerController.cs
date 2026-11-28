@@ -1,3 +1,4 @@
+using GuardeSoftwareAPI.Middleware;
 using GuardeSoftwareAPI.Entities;
 using GuardeSoftwareAPI.Services.locker;
 using Microsoft.AspNetCore.Mvc;
@@ -21,11 +22,20 @@ namespace GuardeSoftwareAPI.Controllers
         }
         
         [HttpGet]
+        [ObserverAccess]
         public async Task<ActionResult<List<Locker>>> GetLockers()
         {
             try
             {
                 List<Locker> lockers = await _lockerService.GetLockersList();
+                if (ObserverAccessMiddleware.IsObserver(HttpContext))
+                    return Ok(lockers.Select(locker => new
+                    {
+                        locker.Id, locker.WarehouseId, locker.LockerTypeId, locker.RentalId,
+                        locker.Identifier, locker.Features, locker.Status, locker.ClientName,
+                        locker.ClientNames, locker.IsFreeSpace,
+                        Clients = locker.Clients.Select(client => new { client.Id, client.FullName })
+                    }));
                 return Ok(lockers);
             }
             catch (Exception ex)
@@ -54,12 +64,15 @@ namespace GuardeSoftwareAPI.Controllers
         }
 
         [HttpGet("{id:int}/client-history")]
+        [ObserverAccess]
         public async Task<ActionResult<List<LockerClientHistoryDto>>> GetClientHistory(int id)
         {
             if (id <= 0) return BadRequest(new { message = "El identificador de la baulera no es válido." });
             try
             {
                 var history = await _lockerService.GetLockerClientHistoryAsync(id);
+                if (history != null && ObserverAccessMiddleware.IsObserver(HttpContext))
+                    foreach (var item in history) item.PaymentIdentifier = null;
                 return history == null
                     ? NotFound(new { message = "La baulera ya no está disponible." })
                     : Ok(history);
@@ -71,10 +84,15 @@ namespace GuardeSoftwareAPI.Controllers
         }
 
         [HttpPost]
+        [ObserverAccess]
         public async Task<IActionResult> CreateLocker([FromBody] CreateLockerDTO LockerToCreate)
         {
             if (LockerToCreate == null)
                 return BadRequest(new { message = "Invalid locker data." });
+
+            if (ObserverAccessMiddleware.IsObserver(HttpContext) &&
+                (string.IsNullOrWhiteSpace(LockerToCreate.Identifier) || !IsValidStatus(LockerToCreate.Status)))
+                return BadRequest(new { message = "Ingresá un nombre y un estado válido." });
 
             Locker locker = new()
             {
@@ -91,6 +109,10 @@ namespace GuardeSoftwareAPI.Controllers
                 locker = await _lockerService.CreateLocker(locker);
                 return CreatedAtAction(nameof(GetLockersById), new { id = locker.Id }, locker);
             }
+            catch (SqlException ex) when (ex.Number is 2601 or 2627)
+            {
+                return Conflict(new { message = "Ya existe una baulera activa con ese identificador." });
+            }
             catch (Exception ex)
             {
                 return StatusCode(500, $"Error creating locker: {ex.Message}");
@@ -98,9 +120,15 @@ namespace GuardeSoftwareAPI.Controllers
         }
 
         [HttpDelete("{id}")]
+        [ObserverAccess]
         public async Task<IActionResult> DeleteLocker(int id)
         {
-            bool deleted = await _lockerService.DeleteLocker(id);
+            if (id <= 0) return BadRequest(new { message = "Seleccioná una baulera válida." });
+
+            bool observer = ObserverAccessMiddleware.IsObserver(HttpContext);
+            bool deleted = await _lockerService.DeleteLocker(id, requireUnassigned: observer);
+            if (observer && !deleted)
+                return Conflict(new { message = "La baulera ya no está disponible para dar de baja. Revisá si tiene clientes asignados." });
 
             if (deleted)
                 return Ok(new { message = "Locker deleted successfully." });
@@ -110,10 +138,14 @@ namespace GuardeSoftwareAPI.Controllers
 
 
         [HttpPut("{id}")]
+        [ObserverAccess]
         public async Task<IActionResult> UpdateLocker(int id, [FromBody] UpdateLockerDto dto)
         {
             if (dto == null)
                 return BadRequest(new { message = "Invalid locker ID." });
+            if (ObserverAccessMiddleware.IsObserver(HttpContext) &&
+                (!IsValidStatus(dto.Status) || string.IsNullOrWhiteSpace(dto.ExpectedStatus)))
+                return BadRequest(new { message = "Elegí un estado válido y volvé a abrir la baulera si se actualizó." });
 
             try
             {
@@ -128,6 +160,14 @@ namespace GuardeSoftwareAPI.Controllers
             {
                 return Conflict(new { message = ex.Message });
             }
+            catch (SqlException ex) when (ObserverAccessMiddleware.IsObserver(HttpContext) && ex.Number is 1205 or 1222)
+            {
+                return Conflict(new { message = "Hubo otro cambio al mismo tiempo. Volvé a abrir la baulera." });
+            }
+            catch (SqlException ex) when (ex.Number is 2601 or 2627)
+            {
+                return Conflict(new { message = "Ya existe una baulera activa con ese identificador." });
+            }
             catch (SqlException ex) when (ex.Number is 51020 or 51021)
             {
                 return Conflict(new { message = ex.Message });
@@ -137,6 +177,9 @@ namespace GuardeSoftwareAPI.Controllers
                 return StatusCode(500, $"Error updating locker: {ex.Message}");
             }
         }
+
+        private static bool IsValidStatus(string? status) =>
+            status is "DISPONIBLE" or "OCUPADO" or "MANTENIMIENTO" or "POR LIBERARSE";
 
         [HttpPatch("{id}")]
         public async Task<IActionResult> UpdateLockerStatus(int id, [FromBody] UpdateLockerStatusDto dto)

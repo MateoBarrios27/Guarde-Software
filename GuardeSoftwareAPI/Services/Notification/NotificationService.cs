@@ -3,6 +3,7 @@ using System.Globalization;
 using GuardeSoftwareAPI.Dao;
 using GuardeSoftwareAPI.Dtos.Notification;
 using GuardeSoftwareAPI.Hubs;
+using GuardeSoftwareAPI.Utils;
 using Microsoft.AspNetCore.SignalR;
 
 namespace GuardeSoftwareAPI.Services.notification
@@ -10,15 +11,18 @@ namespace GuardeSoftwareAPI.Services.notification
     public sealed class NotificationService : INotificationService
     {
         private readonly DaoNotification _dao;
+        private readonly DaoMonthlyIncrease _daoMonthlyIncrease;
         private readonly IHubContext<AlertHub> _hubContext;
         private readonly ILogger<NotificationService> _logger;
 
         public NotificationService(
             DaoNotification dao,
+            AccessDB accessDB,
             IHubContext<AlertHub> hubContext,
             ILogger<NotificationService> logger)
         {
             _dao = dao;
+            _daoMonthlyIncrease = new DaoMonthlyIncrease(accessDB);
             _hubContext = hubContext;
             _logger = logger;
         }
@@ -107,12 +111,14 @@ namespace GuardeSoftwareAPI.Services.notification
             else
             {
                 string monthName = CultureInfo.GetCultureInfo("es-AR").DateTimeFormat.GetMonthName(today.Month);
+                decimal defaultPercentage = await _daoMonthlyIncrease.GetStoredDefaultAsync() ?? IncreaseRule.DefaultPercentage;
+                string defaultLabel = defaultPercentage.ToString("0.##", CultureInfo.GetCultureInfo("es-AR"));
                 await _dao.UpsertOperationalAsync(
                     missingIncreaseKey,
                     "monthly_increase_missing",
-                    "danger",
-                    "Falta configurar el aumento mensual",
-                    $"{char.ToUpper(monthName[0])}{monthName[1..]} {today.Year} no tiene un porcentaje de aumento configurado.",
+                    "warning",
+                    "Aumento del mes sin configurar",
+                    $"{char.ToUpper(monthName[0])}{monthName[1..]} {today.Year} no tiene aumento propio: se usa el predeterminado ({defaultLabel} %).",
                     "/settings?section=aumentos");
             }
 

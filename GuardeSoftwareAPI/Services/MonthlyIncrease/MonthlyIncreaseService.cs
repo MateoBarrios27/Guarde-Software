@@ -1,6 +1,7 @@
 using GuardeSoftwareAPI.Dao;
 using GuardeSoftwareAPI.Dtos.MonthlyIncrease;
 using GuardeSoftwareAPI.Entities;
+using GuardeSoftwareAPI.Utils;
 using Microsoft.Extensions.Logging;
 using System;
 using System.Collections.Generic;
@@ -85,6 +86,43 @@ namespace GuardeSoftwareAPI.Services.monthlyIncrease
             // futuro simplemente significa que no se aplicará.
             _logger.LogInformation($"Eliminando aumento ID {id}.");
             return await _daoMonthlyIncrease.DeleteAsync(id);
+        }
+
+        public async Task<MonthlyIncreaseDefaultDto> GetDefaultAsync()
+        {
+            decimal? stored = await _daoMonthlyIncrease.GetStoredDefaultAsync();
+            return new MonthlyIncreaseDefaultDto
+            {
+                Percentage = stored ?? IncreaseRule.DefaultPercentage,
+                IsStored = stored.HasValue
+            };
+        }
+
+        public async Task UpdateDefaultAsync(UpdateMonthlyIncreaseDefaultDto dto)
+        {
+            if (dto == null || dto.Percentage < 0m || dto.Percentage > IncreaseRule.MaxPercentage)
+            {
+                throw new ArgumentException("El porcentaje debe estar entre 0 y 100.");
+            }
+
+            _logger.LogInformation($"Actualizando el aumento predeterminado al {dto.Percentage}");
+            await _daoMonthlyIncrease.UpsertDefaultAsync(dto.Percentage);
+        }
+
+        public async Task<EffectiveMonthlyIncreaseDto> GetEffectiveForMonthAsync(string month)
+        {
+            if (!DateTime.TryParseExact(month + "-01", "yyyy-MM-dd", CultureInfo.InvariantCulture, DateTimeStyles.None, out DateTime effectiveDate))
+            {
+                throw new ArgumentException("Formato de fecha inválido. Se esperaba AAAA-MM.");
+            }
+
+            EffectiveIncrease increase = await _daoMonthlyIncrease.GetEffectiveIncreaseForMonthAsync(effectiveDate);
+            return new EffectiveMonthlyIncreaseDto
+            {
+                Month = month,
+                Percentage = increase.Percentage,
+                FromDefault = increase.FromDefault
+            };
         }
 
         private MonthlyIncreaseSetting MapDataRowToSetting(DataRow row)

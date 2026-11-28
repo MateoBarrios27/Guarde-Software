@@ -76,34 +76,36 @@ namespace GuardeSoftwareAPI.Jobs
                     {
                         try
                         {
-                            Dictionary<DateTime, decimal> increasesMap = await _daoMonthlyIncrease.GetApplicableIncreasesBetweenDatesAsync(catchUpStartDate.AddDays(-1), today, connection, transaction);
-
-                            if (!increasesMap.Any(kv => kv.Key >= newAnchorDate))
-                            {
-                                _logger.LogWarning($"No se encontraron porcentajes de aumento definidos en o después de {newAnchorDate:d} para Rental ID {rentalId}.");
-                                newAnchorDate = today.AddMonths(frequency); 
-                                await _daoRental.UpdateNextIncreaseDateTransactionAsync(rentalId, newAnchorDate, connection, transaction);
-                                await transaction.CommitAsync();
-                                _logger.LogInformation($"Fecha ancla de Rental ID {rentalId} movida a {newAnchorDate:d} sin cambios de precio.");
-                                continue;
-                            }
+                            // Las etapas anteriores al fin del bloqueo de precio no se aumentan.
+                            DateTime firstStageDate = catchUpStartDate > anchorDate
+                                ? catchUpStartDate
+                                : new DateTime(anchorDate.Year, anchorDate.Month, 1);
+                            Dictionary<DateTime, decimal> increasesMap = await _daoMonthlyIncrease.GetApplicableIncreasesBetweenDatesAsync(firstStageDate.AddDays(-1), today, connection, transaction);
+                            decimal defaultPercentage = await _daoMonthlyIncrease.GetDefaultPercentageAsync(connection, transaction);
 
                             while (newAnchorDate <= today)
                             {
                                 var settingDate = new DateTime(newAnchorDate.Year, newAnchorDate.Month, 1);
-                                
-                                if (increasesMap.TryGetValue(settingDate, out decimal percentage))
+
+                                if (settingDate >= firstStageDate)
                                 {
-                                    // Each stage is rounded UP to the payment method's unit and becomes the base of the
-                                    // next one, exactly like the successive increase prompts in Finanzas.
-                                    newAmount = RentIncreaseRule.Apply(newAmount, percentage, paymentMethodName);
-                                    _logger.LogInformation($"  -> Aplicando aumento de {percentage}% (para {settingDate:MM/yyyy}) a Rental ID {rentalId}. Monto intermedio: {newAmount:C}");
-                                    
-                                    lastAppliedIncreaseDate = newAnchorDate; 
-                                } 
+                                    decimal percentage = increasesMap.TryGetValue(settingDate, out decimal monthPercentage)
+                                        ? monthPercentage
+                                        : defaultPercentage;
+
+                                    if (percentage > 0m)
+                                    {
+                                        // Each stage is rounded UP to the payment method's unit and becomes the base of the
+                                        // next one, exactly like the successive increase prompts in Finanzas.
+                                        newAmount = RentIncreaseRule.Apply(newAmount, percentage, paymentMethodName);
+                                        _logger.LogInformation($"  -> Aplicando aumento de {percentage}% (para {settingDate:MM/yyyy}) a Rental ID {rentalId}. Monto intermedio: {newAmount:C}");
+
+                                        lastAppliedIncreaseDate = newAnchorDate;
+                                    }
+                                }
                                 else
                                 {
-                                     _logger.LogWarning($"  -> OMITIENDO aumento para {settingDate:MM/yyyy} (Rental ID {rentalId}) - No se definió porcentaje global para ese mes.");
+                                     _logger.LogWarning($"  -> OMITIENDO aumento para {settingDate:MM/yyyy} (Rental ID {rentalId}) - Etapa anterior al fin del bloqueo de precio.");
                                 }
 
                                 newAnchorDate = newAnchorDate.AddMonths(frequency);

@@ -90,7 +90,7 @@ internal static class ProjectedClientViewChecks
                   && row.StatementTotal == statement.CurrentBalance
                   && row.CurrentRent == statement.Rent
                   && row.IncreasePercentage == statement.RentIncreasePercentage
-                  && row.IncreasePercentageMissing == statement.RentIncreasePercentageMissing,
+                  && row.IncreaseFromDefault == statement.RentIncreaseFromDefault,
                 $"{scenario}: previous balance, interest, rent, increase and total are the projected statement's");
             check(statement.PaymentIdentifier == identifier,
                 $"{scenario}: statement exposes the client's payment identifier");
@@ -151,19 +151,25 @@ internal static class ProjectedClientViewChecks
         await AssertMirrorsStatement(9205, 0.75m, "pending surcharge");
 
         // 6. Increase falling in the projected month. The rule is the one the operator gets in Finanzas:
-        // the percentage configured for that month, rounded UP to the payment method's unit
-        // (cash: thousands; every other method: hundreds). No percentage is ever assumed.
+        // the effective percentage of that month, rounded UP to the payment method's unit
+        // (cash: thousands; every other method: hundreds).
         await SetIncreasePercentage(nextMonth, null);
         await AddIncreaseClient(9206, 0.86m, 1000m);
         var unconfigured = await Projected(9206);
-        check(unconfigured.CurrentRent == 1000m && unconfigured.IncreasePercentage == null && unconfigured.IncreasePercentageMissing,
-            "increase without a configured percentage: current rent is kept and flagged, nothing is guessed");
+        check(unconfigured.CurrentRent == 1100m && unconfigured.IncreasePercentage == 10m && unconfigured.IncreaseFromDefault,
+            "aumento sin fila ni predeterminado: se aplica el 10 % y se marca");
         await AssertMirrorsStatement(9206, 0.86m, "increase without percentage");
+
+        await db.ExecuteCommandAsync("INSERT monthly_increase_default(id, percentage) VALUES(1, 0)");
+        var zeroDefault = await Projected(9206);
+        check(zeroDefault.CurrentRent == 1000m && zeroDefault.IncreasePercentage == null && !zeroDefault.IncreaseFromDefault,
+            "aumento con predeterminado 0: se mantiene el alquiler sin marca");
+        await db.ExecuteCommandAsync("DELETE FROM monthly_increase_default");
 
         await SetIncreasePercentage(nextMonth, 6.7m);
         var flagged = await Projected(9206);
         // 1000 + 6.7% = 1067, rounded up to the next hundred.
-        check(flagged.CurrentRent == 1100m && flagged.IncreasePercentage == 6.7m && !flagged.IncreasePercentageMissing,
+        check(flagged.CurrentRent == 1100m && flagged.IncreasePercentage == 6.7m && !flagged.IncreaseFromDefault,
             "increase with a percentage: 1000 + 6.7% rounds up to 1100 and reports the percentage");
         check(flagged.StatementTotal == -flagged.PreviousBalance + flagged.InterestAmount + flagged.CurrentRent + 0.86m,
             "increase: the raised rent is the amount added to the statement total");
@@ -197,7 +203,7 @@ internal static class ProjectedClientViewChecks
         // Cases that must NOT raise the rent.
         await AddIncreaseClient(9228, 0.21m, 232000m, CashMethod, anchor: nextMonth.AddMonths(1));
         var notDue = await Projected(9228);
-        check(notDue.CurrentRent == 232000m && notDue.IncreasePercentage == null && !notDue.IncreasePercentageMissing,
+        check(notDue.CurrentRent == 232000m && notDue.IncreasePercentage == null && !notDue.IncreaseFromDefault,
             "increase: anchor after the projected month changes nothing and flags nothing");
         await AddIncreaseClient(9229, 0.22m, 232000m, CashMethod, priceLockEnd: nextMonth.AddMonths(2));
         check((await Projected(9229)).CurrentRent == 232000m, "increase: a frozen price is not raised");
@@ -223,6 +229,11 @@ internal static class ProjectedClientViewChecks
         check(RentIncreaseRule.Apply(232000m, 0m, "Efectivo") == 232000m && RentIncreaseRule.Apply(0m, 10m, "Efectivo") == 0m
               && RentIncreaseRule.Apply(232000m, -3m, "Efectivo") == 232000m,
             "rule: without a positive percentage or base the amount is untouched");
+        check(IncreaseRule.Resolve(6.7m, 20m) == new EffectiveIncrease(6.7m, false)
+              && IncreaseRule.Resolve(0m, 20m) == new EffectiveIncrease(0m, false)
+              && IncreaseRule.Resolve(null, 0m) == new EffectiveIncrease(0m, true)
+              && IncreaseRule.Resolve(null, null) == new EffectiveIncrease(10m, true),
+            "regla: gana la fila del mes aunque valga 0, luego el predeterminado aunque valga 0 y luego 10");
 
         // 7. Posted interest is shown as interest, not folded into the rent.
         await AddClient(9207, 0.97m);
