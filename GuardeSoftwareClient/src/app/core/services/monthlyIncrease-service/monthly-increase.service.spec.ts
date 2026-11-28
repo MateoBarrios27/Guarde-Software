@@ -8,35 +8,47 @@ import { DataRefreshService } from '../data-refresh-service/data-refresh.service
 describe('MonthlyIncreaseService defaults', () => {
   let service: MonthlyIncreaseService;
   let http: HttpTestingController;
+  let notify: jasmine.Spy;
   beforeEach(() => {
+    notify = jasmine.createSpy('notify');
     TestBed.configureTestingModule({ providers: [provideHttpClient(), provideHttpClientTesting(),
-      { provide: DataRefreshService, useValue: { notify: jasmine.createSpy('notify') } }] });
+      { provide: DataRefreshService, useValue: { notify } }] });
     service = TestBed.inject(MonthlyIncreaseService);
     http = TestBed.inject(HttpTestingController);
   });
   afterEach(() => http.verify());
-  const settingsRequest = (request: { url: string }) => request.url.endsWith('/MonthlyIncrease');
+  const effectiveRequest = (month: string) => (request: { url: string }) =>
+    request.url.endsWith(`/MonthlyIncrease/effective/${month}`);
+  const defaultRequest = (request: { url: string }) => request.url.endsWith('/MonthlyIncrease/default');
 
-  it('uses the exact increase month, including a UTC first-day timestamp', async () => {
-    const result = firstValueFrom(service.getPercentageForMonth(2026, 11));
-    http.expectOne(settingsRequest).flush([
-      { effectiveDate: '2026-10-01T00:00:00', percentage: 12 },
-      { effectiveDate: '2026-11-01T00:00:00Z', percentage: 7.3 },
-      { effectiveDate: '2027-11-01', percentage: 30 }
-    ]);
-    expect(await result).toBe(7.3);
+  it('asks for the effective percentage of the exact increase month', async () => {
+    const result = firstValueFrom(service.getEffectiveForMonth(2026, 3));
+    http.expectOne(effectiveRequest('2026-03')).flush({ month: '2026-03', percentage: 7.3, fromDefault: false });
+    expect(await result).toEqual({ month: '2026-03', percentage: 7.3, fromDefault: false });
   });
-  it('does not reuse the latest setting when the target month is missing', async () => {
-    const result = firstValueFrom(service.getPercentageForMonth(2026, 11));
-    http.expectOne(settingsRequest).flush([{ effectiveDate: '2026-10-01', percentage: 20 }]);
-    expect(await result).toBeNull();
+  it('reads a fresh value each time the effective percentage is requested', async () => {
+    const first = firstValueFrom(service.getEffectiveForMonth(2026, 11));
+    http.expectOne(effectiveRequest('2026-11')).flush({ month: '2026-11', percentage: 10, fromDefault: true });
+    expect((await first).percentage).toBe(10);
+    const second = firstValueFrom(service.getEffectiveForMonth(2026, 11));
+    http.expectOne(effectiveRequest('2026-11')).flush({ month: '2026-11', percentage: 9, fromDefault: false });
+    expect((await second).percentage).toBe(9);
   });
-  it('reads fresh settings each time a default is requested', async () => {
-    const first = firstValueFrom(service.getPercentageForMonth(2026, 11));
-    http.expectOne(settingsRequest).flush([{ effectiveDate: '2026-11-01', percentage: 7 }]);
-    expect(await first).toBe(7);
-    const second = firstValueFrom(service.getPercentageForMonth(2026, 11));
-    http.expectOne(settingsRequest).flush([{ effectiveDate: '2026-11-01', percentage: 9 }]);
-    expect(await second).toBe(9);
+  it('reads the default percentage', async () => {
+    const result = firstValueFrom(service.getDefault());
+    const request = http.expectOne(defaultRequest);
+    expect(request.request.method).toBe('GET');
+    request.flush({ percentage: 10, isStored: false });
+    expect(await result).toEqual({ percentage: 10, isStored: false });
+  });
+  it('saves the default percentage and notifies the data change', async () => {
+    const result = firstValueFrom(service.updateDefault(12.5));
+    const request = http.expectOne(defaultRequest);
+    expect(request.request.method).toBe('PUT');
+    expect(request.request.body).toEqual({ percentage: 12.5 });
+    expect(notify).not.toHaveBeenCalled();
+    request.flush(null, { status: 204, statusText: 'No Content' });
+    await result;
+    expect(notify).toHaveBeenCalledOnceWith('catalog');
   });
 });

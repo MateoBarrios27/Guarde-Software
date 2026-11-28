@@ -14,6 +14,7 @@ export interface PendingRentalDTO{
     increaseAnchorDate?: Date | string | null;
     increaseFrequencyMonths?: number;
     lastGeneratedMonthYear?: string | null;
+    lastRentPending?: boolean | null;
     pendingSurcharge: number;
     interestAmount?: number;
     nextPaymentDay?: Date | string | null;

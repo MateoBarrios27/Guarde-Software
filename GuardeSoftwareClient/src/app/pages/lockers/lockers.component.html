@@ -70,13 +70,13 @@
             name="search"
             class="absolute left-3 top-1/2 -translate-y-1/2 text-gray-400 h-4 w-4">
           </app-icon>
-          <input type="text"
+          <input #lockerSearch type="text"
                  [(ngModel)]="searchTerm"
                  (keydown.enter)="blurInput($event)"
                  placeholder="Buscar por código, características o cliente..."
                  class="locker-search w-full sm:w-80 pl-10 pr-9"/>
-          <button *ngIf="searchTerm" (click)="searchTerm = ''" tabindex="-1"
-                  class="absolute right-1.5 top-1/2 -translate-y-1/2 flex h-8 w-8 items-center justify-center rounded-lg text-slate-400 hover:bg-slate-100 hover:text-slate-700 z-10" title="Limpiar búsqueda" aria-label="Limpiar búsqueda">
+          <button *ngIf="searchTerm" type="button" (click)="searchTerm = ''; lockerSearch.focus()"
+                  class="absolute right-1.5 top-1/2 -translate-y-1/2 flex h-8 w-8 items-center justify-center rounded-lg text-slate-400 hover:bg-slate-100 hover:text-slate-700 focus-visible:outline focus-visible:outline-2 focus-visible:outline-blue-600 z-10" title="Limpiar búsqueda" aria-label="Limpiar búsqueda">
             <app-icon name="Trash2" class="h-3.5 w-3.5"></app-icon>
           </button>
         </div>
@@ -203,7 +203,7 @@
           <option *ngFor="let size of [500, 1000, 2000]" [value]="size">{{ size }} por pág.</option>
         </select>
         
-        <button *ngIf="!authService.isObserver()" (click)="openCreateLockerModal()" class="g-btn g-btn--primary !min-h-[2.5rem]">
+        <button (click)="openCreateLockerModal()" class="g-btn g-btn--primary !min-h-[2.5rem]">
           <app-icon name="plus" class="h-4 w-4"></app-icon>
           Nueva baulera
         </button>
@@ -394,11 +394,11 @@
                     title="Historial de clientes" [attr.aria-label]="'Historial de clientes de la baulera ' + locker.identifier">
               <app-icon name="clock-clockwise" class="h-4 w-4"></app-icon>
             </button>
-            <button *ngIf="!authService.isObserver()" (click)="openUpdateLockerModal(locker)" 
+            <button (click)="openUpdateLockerModal(locker)"
                     class="g-icon-btn g-icon-btn--blue locker-row__action" title="Editar" [attr.aria-label]="'Editar la baulera ' + locker.identifier">
               <app-icon name="edit" class="h-4 w-4"></app-icon>
             </button> 
-            <button *ngIf="!authService.isObserver()" (click)="deleteLocker(locker)" 
+            <button (click)="deleteLocker(locker)"
                     class="g-icon-btn g-icon-btn--danger locker-row__action ml-1" title="Borrar" [attr.aria-label]="'Borrar la baulera ' + locker.identifier">
               <app-icon name="Trash2" class="h-4 w-4"></app-icon>
             </button>
@@ -427,17 +427,20 @@
 
 </div> <div #bottomAnchor class="w-full h-1 opacity-0 pointer-events-none mt-4"></div>
 
-<app-locker-client-history-modal *ngIf="historyLocker" [locker]="historyLocker"
-  [warehouseName]="getWarehouseName(historyLocker.warehouseId)"
-  [lockerTypeName]="getLockerTypeName(historyLocker.lockerTypeId)"
-  (close)="historyLocker = null">
-</app-locker-client-history-modal>
-
 <button (click)="toggleScroll()"
         class="table-scroll-fab fixed bottom-6 right-6 z-50 w-14 h-14 flex items-center justify-center rounded-2xl bg-[#111827] text-white shadow-[0_14px_30px_-14px_rgba(15,23,42,0.7)] hover:bg-[#1F2937] transition-colors duration-150 focus:outline-none focus-visible:ring-4 focus-visible:ring-blue-300"
         [title]="pointingUp ? 'Subir' : 'Bajar'">
   <app-icon [name]="pointingUp ? 'arrow-up' : 'arrow-down'" class="h-6 w-6"></app-icon>
 </button>
+
+<app-locker-client-history-modal *ngIf="historyLocker" [locker]="historyLocker"
+  [observerView]="authService.isObserver()"
+  [warehouseName]="getWarehouseName(historyLocker.warehouseId)"
+  [lockerTypeName]="getLockerTypeName(historyLocker.lockerTypeId)"
+  (close)="historyLocker = null">
+</app-locker-client-history-modal>
+
+
 
 <!-- ============================== -->
 <!-- === MODAL EDITAR (Existente) === -->
@@ -448,6 +451,7 @@
      tabindex="-1">
 
   <div class="g-modal" role="dialog" aria-modal="true" aria-labelledby="locker-edit-title"
+       cdkTrapFocus [cdkTrapFocusAutoCapture]="true"
        (click)="$event.stopPropagation()">
 
     <header class="g-modal__header">
@@ -455,7 +459,7 @@
         <span class="g-modal__icon" aria-hidden="true"><app-icon name="package" class="h-5 w-5"></app-icon></span>
         <h3 id="locker-edit-title" class="g-modal__title">Editar baulera</h3>
       </div>
-      <button type="button" (click)="closeUpdateLockerModal()" class="g-modal__close" aria-label="Cerrar">
+      <button type="button" cdkFocusInitial (click)="closeUpdateLockerModal()" class="g-modal__close" aria-label="Cerrar">
         <app-icon name="x" class="h-4 w-4"></app-icon>
       </button>
     </header>
@@ -527,9 +531,9 @@
       <button type="button" (click)="closeUpdateLockerModal()" class="g-btn g-btn--secondary">
         Cancelar
       </button>
-      <button type="button" (click)="saveLockerUpdated(idLockerUpdated, lockerUpdate)" class="g-btn g-btn--primary">
+      <button type="button" [disabled]="savingLocker" (click)="saveLockerUpdated(idLockerUpdated, lockerUpdate)" class="g-btn g-btn--primary">
         <app-icon name="check" class="h-4 w-4"></app-icon>
-        Actualizar
+        {{ savingLocker ? 'Guardando…' : 'Actualizar' }}
       </button>
     </footer>
 
@@ -546,6 +550,7 @@
      tabindex="-1">
 
   <div class="g-modal" role="dialog" aria-modal="true" aria-labelledby="locker-create-title"
+       cdkTrapFocus [cdkTrapFocusAutoCapture]="true"
        (click)="$event.stopPropagation()">
 
     <header class="g-modal__header">
@@ -553,7 +558,7 @@
         <span class="g-modal__icon" aria-hidden="true"><app-icon name="plus-square" class="h-5 w-5"></app-icon></span>
         <h3 id="locker-create-title" class="g-modal__title">Nueva baulera</h3>
       </div>
-      <button type="button" (click)="closeCreateLockerModal()" class="g-modal__close" aria-label="Cerrar">
+      <button type="button" cdkFocusInitial (click)="closeCreateLockerModal()" class="g-modal__close" aria-label="Cerrar">
         <app-icon name="x" class="h-4 w-4"></app-icon>
       </button>
     </header>
@@ -617,9 +622,9 @@
       <button type="button" (click)="closeCreateLockerModal()" class="g-btn g-btn--secondary">
         Cancelar
       </button>
-      <button type="button" (click)="saveNewLocker()" class="g-btn g-btn--primary">
+      <button type="button" [disabled]="savingLocker" (click)="saveNewLocker()" class="g-btn g-btn--primary">
         <app-icon name="check" class="h-4 w-4"></app-icon>
-        Guardar baulera
+        {{ savingLocker ? 'Guardando…' : 'Guardar baulera' }}
       </button>
     </footer>
   </div>

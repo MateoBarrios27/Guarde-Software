@@ -38,7 +38,7 @@
               SE VA
             </span>
           </div>
-          <p class="text-slate-500 text-sm font-semibold tabular-nums">
+          <p *ngIf="!isObserver" class="text-slate-500 text-sm font-semibold tabular-nums">
             Cliente N° {{ client.paymentIdentifier | number : "1.2-2" }}
           </p>
         </div>
@@ -63,6 +63,15 @@
         >
           <app-icon name="edit" class="h-4 w-4"></app-icon>
           Editar cliente
+        </button>
+        <button
+          *ngIf="isObserver && client.rentalId"
+          type="button"
+          (click)="showLockersModal = true"
+          class="g-btn g-btn--primary g-btn--sm"
+        >
+          <app-icon name="edit" class="h-4 w-4"></app-icon>
+          Cambiar bauleras
         </button>
         <button
           type="button"
@@ -90,13 +99,26 @@
               </p>
             </div>
             <hr />
-            <div class="flex justify-between">
+            <div *ngIf="!isObserver" class="flex justify-between">
               <span class="text-sm text-slate-500">Intereses:</span>
               <span class="text-sm font-extrabold tabular-nums text-[#172033]">$ {{ (client.interestAmount || 0) | number:'1.2-2' }}</span>
             </div>
-            <div class="flex justify-between">
+            <div *ngIf="!isObserver" class="flex justify-between">
               <span class="text-sm text-slate-500">Abono:</span>
               <span class="text-sm font-extrabold tabular-nums text-[#172033]">$ {{ client.rentAmount | number:'1.2-2' }}</span>
+            </div>
+            <div class="flex justify-between" *ngIf="isObserver && client.currentMonthPaid != null">
+              <span class="text-sm text-slate-500">Abono de este mes:</span>
+              <span class="text-sm font-extrabold"
+                    [ngClass]="client.currentMonthPaid ? 'text-[#15803D]' : 'text-[#C2410C]'">
+                {{ client.currentMonthPaid ? 'Pagado' : 'Pendiente' }}
+              </span>
+            </div>
+            <div class="flex justify-between" *ngIf="isObserver">
+              <span class="text-sm text-slate-500">Último pago:</span>
+              <span class="text-sm font-extrabold tabular-nums text-[#172033]">
+                {{ client.lastPaymentDate ? (client.lastPaymentDate | date:'dd/MM/yyyy') : 'Sin pagos' }}
+              </span>
             </div>
             <div class="flex justify-between" *ngIf="client.paymentStatus !== 'Baja'">
               <span class="text-sm text-slate-500">Próx. Pago:</span>
@@ -173,6 +195,7 @@
           <div class="min-w-0 overflow-x-auto">
           <nav class="flex w-max min-w-full -mb-px" aria-label="Tabs">
             <button
+              *ngIf="!isObserver"
               (click)="activeTab = 'movimientos'"
               [ngClass]="activeTab === 'movimientos' ? 'border-[#2563EB] text-[#1D4ED8] font-extrabold' : 'border-transparent text-slate-500 font-semibold hover:text-slate-800 hover:border-slate-300'"
               class="flex flex-none items-center justify-center gap-1.5 whitespace-nowrap border-b-2 px-4 py-4 text-center text-sm sm:flex-1 sm:px-1"
@@ -197,6 +220,7 @@
             </button>
 
             <button
+              *ngIf="!isObserver"
               (click)="onTabAbono()"
               [ngClass]="activeTab === 'abono' ? 'border-[#2563EB] text-[#1D4ED8] font-extrabold' : 'border-transparent text-slate-500 font-semibold hover:text-slate-800 hover:border-slate-300'"
               class="flex flex-none items-center justify-center gap-1.5 whitespace-nowrap border-b-2 px-4 py-4 text-center text-sm sm:flex-1 sm:px-1"
@@ -670,7 +694,7 @@
                   <label class="font-medium text-gray-500">Tipo Factura</label>
                   <p class="text-gray-800">{{ client.billingType || 'N/A' }}</p>
                 </div>
-                <div>
+                <div *ngIf="!isObserver">
                   <label class="font-medium text-gray-500">Monto inicial</label>
                   <p class="text-gray-800">$ {{ client.initialAmount | number:'1.2-2'}}</p>
                 </div>
@@ -678,7 +702,7 @@
                   <label class="font-medium text-gray-500">Espacios Ocupados</label>
                   <p class="text-gray-800">{{ client.occupiedSpaces || 'N/A' }}</p>
                 </div>
-                <div>
+                <div *ngIf="!isObserver">
                   <label class="font-medium text-gray-500">Total Pagado</label>
                   <p class="text-gray-800">$ {{ client.totalPaid | number:'1.2-2' }}</p>
                 </div>
@@ -773,9 +797,10 @@
               <div>
                 <h4 class="text-base font-semibold text-gray-700 mb-2 flex items-center justify-between">
                   <span>Comentario</span>
-                  <span class="text-xs font-normal text-gray-400">Autoguardado</span>
+                  <span class="text-xs font-normal text-gray-400">{{ isObserver ? 'Solo lectura' : 'Autoguardado' }}</span>
                 </h4>
                 <textarea [(ngModel)]="client.comment"
+                          [readonly]="isObserver"
                           (blur)="onClientCommentChange(client)"
                           placeholder="Escribe un comentario sobre el cliente..."
                           class="w-full text-sm text-gray-700 bg-amber-50/40 border border-amber-200/60 rounded-lg p-3 min-h-[80px] focus:ring-1 focus:ring-amber-400 focus:bg-white transition-colors resize-none"></textarea>
@@ -1025,3 +1050,11 @@
       </div>
     </div>
 </div>
+
+<app-client-lockers-modal
+  *ngIf="showLockersModal && client && isObserver"
+  [client]="client"
+  (closed)="showLockersModal = false"
+  (saved)="reloadAfterLockerChange()"
+  (outdated)="reloadAfterLockerChange()">
+</app-client-lockers-modal>

@@ -25,6 +25,7 @@ export class LockerClientHistoryModalComponent implements OnInit, OnChanges, OnD
   private refresh?: Subscription;
 
   @Input({ required: true }) locker!: Locker;
+  @Input() observerView = false;
   @Input() warehouseName = '';
   @Input() lockerTypeName = '';
   @Output() close = new EventEmitter<void>();

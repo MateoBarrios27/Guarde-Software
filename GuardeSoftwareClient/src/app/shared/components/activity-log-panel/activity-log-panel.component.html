@@ -19,10 +19,16 @@
 
   <div class="activity-filters">
     <div class="grid gap-3 sm:grid-cols-2 xl:grid-cols-6">
-      <label class="activity-field xl:col-span-2">
-        <span>Buscar</span>
-        <input [(ngModel)]="search" name="activitySearch" type="search" placeholder="Usuario, acción o área…" (keyup.enter)="applyFilters()" />
-      </label>
+      <div class="activity-field xl:col-span-2">
+        <label for="activity-search">Buscar</label>
+        <div class="g-search-field">
+          <input #activitySearch id="activity-search" class="g-search-field__input w-full" [(ngModel)]="search" name="activitySearch" type="search" placeholder="Usuario, acción o área…" (keydown.enter)="applyFilters()" />
+          <button *ngIf="search" type="button" class="g-search-field__clear"
+                  (click)="search = ''; applyFilters(); activitySearch.focus()" title="Limpiar búsqueda" aria-label="Limpiar búsqueda">
+            <app-icon name="Trash2" class="h-4 w-4" aria-hidden="true"></app-icon>
+          </button>
+        </div>
+      </div>
 
       <label class="activity-field">
         <span>Acción</span>

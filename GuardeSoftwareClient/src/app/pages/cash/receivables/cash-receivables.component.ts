@@ -4,12 +4,13 @@ import { FormsModule } from '@angular/forms';
 import { A11yModule } from '@angular/cdk/a11y';
 import { firstValueFrom } from 'rxjs';
 import { CashReceivablesService, Receivable, ReceivableInput, ReceivablePayment } from '../../../core/services/cash-service/cash-receivables.service';
+import { IconComponent } from '../../../shared/components/icon/icon.component';
 import { CurrencyFormatDirective } from '../../../shared/directives/currency-format.directive';
 import { DeleteConfirmationService } from '../../../shared/services/delete-confirmation.service';
 
 @Component({
   selector: 'app-cash-receivables', standalone: true,
-  imports: [CommonModule, FormsModule, CurrencyFormatDirective, A11yModule],
+  imports: [CommonModule, FormsModule, CurrencyFormatDirective, A11yModule, IconComponent],
   templateUrl: './cash-receivables.component.html',
   styleUrls: ['./cash-receivables.component.css']
 })

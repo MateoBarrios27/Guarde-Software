@@ -17,6 +17,7 @@ export interface Client{
     pendingSurcharge?: number;
     interestAmount?: number;
     lastGeneratedMonthYear?: string;
+    lastRentPending?: boolean;
     nextPaymentDay?: Date | string | null;
     nextIncreaseDay?: Date | string | null;
     plannedPaymentAmount?: number;

@@ -5,5 +5,7 @@ export interface LockerUpdateDTO{
     lockerTypeId: number;
     status: string;
     warehouseId: number;
+    expectedStatus?: string;
+    expectedRentalId?: number | null;
     isFreeSpace: boolean;
 }

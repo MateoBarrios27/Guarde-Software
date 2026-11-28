@@ -52,11 +52,11 @@
 
       <div id="increase-settings-status" class="increase-settings-status" aria-live="polite">
         <p *ngIf="isLoadingDefault">Cargando porcentaje de Configuración…</p>
-        <p *ngIf="!isLoadingDefault && settingsChecked && configuredPercentage !== null">
+        <p *ngIf="!isLoadingDefault && settingsChecked && !configuredFromDefault">
           Configuración de aumentos: {{ configuredPercentage | number:'1.0-2' }}%. El campo muestra el aumento efectivo sobre el abono final.
         </p>
-        <p *ngIf="!isLoadingDefault && settingsChecked && configuredPercentage === null">
-          Este mes no tiene un aumento configurado. Podés ingresar el porcentaje.
+        <p *ngIf="!isLoadingDefault && settingsChecked && configuredFromDefault">
+          Este mes no tiene aumento propio: se usa el predeterminado ({{ configuredPercentage | number:'1.0-2' }} %).
         </p>
         <div *ngIf="settingsError" class="increase-settings-error" role="alert">
           <p>{{ settingsError }}</p>

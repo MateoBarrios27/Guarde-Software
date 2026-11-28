@@ -272,8 +272,8 @@
               </ng-container>
 
               <!-- FORMULARIO DE FECHAS Y MONTOS -->
-              <!-- Se muestra si estamos en Edición (siempre) o si en Creación marcaron que es antiguo -->
-              <div *ngIf="isEditMode || newClientForm.value.isLegacyClient; else newClientBlock" class="pt-4 space-y-4 animate-fade-in">
+              <!-- Se muestra en Edición (no en reactivación) o si en Creación marcaron que es antiguo -->
+              <div *ngIf="(isEditMode && !isReactivation) || newClientForm.value.isLegacyClient; else newClientBlock" class="pt-4 space-y-4 animate-fade-in">
                   <div class="grid grid-cols-2 gap-4">
                     <div><label class="text-sm font-medium text-purple-700">Fecha de Ingreso *</label><input type="date" formControlName="legacyStartDate" class="w-full mt-1 p-2 border rounded-md" (keydown.enter)="blurInput($event)"/></div>
                     <div><label class="text-sm font-medium text-purple-700">Monto Inicial *</label><input type="text" appCurrencyFormat formControlName="legacyInitialAmount" placeholder="0.00" class="w-full mt-1 p-2 border rounded-md" (keydown.enter)="blurInput($event)"/></div>
@@ -288,12 +288,12 @@
                   </label>
               </div>
               
-              <!-- SOLO EN CREACIÓN: Cartel si no marcan que es antiguo -->
+              <!-- CREACIÓN sin marcar antiguo, o reactivación: cartel informativo -->
               <ng-template #newClientBlock>
                 <div class="entry-note pt-4 border-t border-dashed">
                   <div class="text-center py-4 text-gray-500 rounded-lg">
                     <p class="font-medium text-gray-600">{{ isReactivation ? 'Nuevo período de alquiler' : 'Es un cliente nuevo' }}</p>
-                    <p class="text-sm">Se usará la fecha de hoy como inicio y se aplicará el 1er débito.</p>
+                    <p class="text-sm">Se usará la fecha de hoy como inicio y se aplicará el 1er débito.<ng-container *ngIf="isReactivation"> El aumento vuelve a empezar, como en un cliente nuevo.</ng-container></p>
                   </div>
                 </div>
               </ng-template>
@@ -410,9 +410,13 @@
 
         <ng-container *ngIf="(isEditMode && !isReactivation) || ((!isEditMode || isReactivation) && assignmentMode === 'direct')">
                   <div class="grid grid-cols-1 sm:grid-cols-2 gap-3">
-                    <div class="relative sm:col-span-2">
+                    <div class="g-search-field relative sm:col-span-2">
                       <app-icon name="search" class="absolute left-3 top-1/2 -translate-y-1/2 text-gray-400 h-4 w-4"></app-icon>
-                      <input formControlName="lockerSearch" placeholder="Buscar por identificador..." class="pl-10 w-full p-2 border rounded-md" (keydown.enter)="blurInput($event)"/>
+                      <input #lockerAssignmentSearch aria-label="Buscar bauleras por identificador" formControlName="lockerSearch" placeholder="Buscar por identificador..." class="g-search-field__input pl-10 w-full p-2 border rounded-md" (keydown.enter)="blurInput($event)"/>
+                      <button *ngIf="newClientForm.controls['lockerSearch'].value" type="button" class="g-search-field__clear"
+                              (click)="newClientForm.controls['lockerSearch'].setValue(''); lockerAssignmentSearch.focus()" title="Limpiar búsqueda" aria-label="Limpiar búsqueda">
+                        <app-icon name="Trash2" class="h-4 w-4" aria-hidden="true"></app-icon>
+                      </button>
                     </div>
                     <select formControlName="selectedWarehouse" class="p-2 border rounded-md bg-white"><option value="all">Todos los depósitos</option><option *ngFor="let wh of warehouses" [value]="wh.id">{{ wh.name }}</option></select>
                     <select formControlName="selectedLockerType" class="p-2 border rounded-md bg-white"><option value="all">Todos los tipos</option><option *ngFor="let type of lockerTypes" [value]="type.id">{{ type.name }}</option></select>

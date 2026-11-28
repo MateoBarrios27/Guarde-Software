@@ -141,6 +141,37 @@ describe('CreateClientModalComponent', () => {
     expect(component.newClientForm.get('lockersAsignados')?.value).toEqual([]);
   });
 
+  it('does not preload or send the previous entry data when reactivating a client', () => {
+    const clientData = {
+      id: 100, paymentIdentifier: 1, fullName: 'Cliente', dni: '1', address: 'Calle 1', ivaCondition: 'Exento',
+      billingTypeId: 1, preferredPaymentMethod: 'Efectivo', rentAmount: 100000, email: ['cliente@example.com'],
+      registrationDate: '2024-01-01', initialAmount: 50000, nextIncreaseDay: '2026-03-01',
+      increaseFrequencyMonths: 6, isSixMonthPromotion: true,
+    } as unknown as NonNullable<CreateClientModalComponent['clientData']>;
+    const reactivate = jasmine.createSpy('reactivateClient').and.returnValue(of({}));
+    const internals = component as unknown as { clientService: object; areBasicDataLoaded: boolean };
+    Object.assign(internals.clientService, { reactivateClient: reactivate });
+    component.paymentMethods = [{ id: 1, name: 'Efectivo' } as never];
+    internals.areBasicDataLoaded = true;
+    component.isReactivation = true;
+    component.clientData = clientData;
+    component.ngOnChanges({ clientData: new SimpleChange(null, clientData, false) });
+
+    expect(component.newClientForm.get('isLegacyClient')?.value).toBeFalse();
+    ['legacyStartDate', 'legacyInitialAmount', 'legacyNextIncreaseDate', 'isLegacy6MonthPromo', 'prepaidMonths']
+      .forEach(field => expect(component.newClientForm.get(field)?.disabled).withContext(field).toBeTrue());
+
+    component.removeSpaceRequest(0);
+    component.onSubmit();
+
+    const dto = reactivate.calls.mostRecent().args[1];
+    expect(dto.isLegacyClient).toBeFalse();
+    expect(dto.legacyNextIncreaseDate).toBeUndefined();
+    expect(dto.isLegacy6MonthPromo).toBeFalse();
+    expect(dto.isSixMonthPromotion).toBeFalse();
+    expect(dto.prepaidMonths).toBe(0);
+  });
+
   it('keeps occupied lockers hidden from the direct assignment flow when creating a client', () => {
     const occupiedLocker: Locker = {
       id: 51,

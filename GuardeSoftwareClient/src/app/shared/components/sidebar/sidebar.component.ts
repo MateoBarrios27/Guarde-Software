@@ -32,12 +32,12 @@ export class SidebarComponent implements OnInit {
 
   menuItems: MenuItem[] = [
     { path: '/clients', title: 'Clientes', icon: 'user' },
-    { path: '/finances', title: 'Finanzas', icon: 'dollar-sign' },
-    { path: '/chat', title: 'Chat en vivo', icon: 'message-square' },
+    { path: '/finances', title: 'Finanzas', icon: 'dollar-sign', hiddenForObserver: true },
+    { path: '/chat', title: 'Chat en vivo', icon: 'message-square', hiddenForObserver: true },
     { path: '/communications', title: 'Comunicaciones', icon: 'message-circle' },
     { path: '/lockers', title: 'Bauleras', icon: 'package' },
     { path: '/statistics', title: 'Estadísticas', icon: 'file-text', hiddenForObserver: true },
-    { path: '/settings', title: 'Configuración', icon: 'settings', hiddenForObserver: true },
+    { path: '/settings', title: 'Configuración', icon: 'settings' },
     { path: '/cash', title: 'Caja', icon: 'dollar', adminOnly: true, hiddenForObserver: true },
   ];
 

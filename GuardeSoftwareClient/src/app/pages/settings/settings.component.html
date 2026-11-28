@@ -12,7 +12,7 @@
     </div>
     <div class="min-w-0">
       <h1 class="settings-hero-title">Configuración del Sistema</h1>
-      <p class="settings-hero-text">Gestioná usuarios y configuraciones generales</p>
+      <p class="settings-hero-text">{{ isObserver ? 'Consultá depósitos, medios de pago y tipos de bauleras' : 'Gestioná usuarios y configuraciones generales' }}</p>
     </div>
   </header>
 
@@ -334,10 +334,11 @@
           <div class="settings-search">
             <app-icon name="search" class="settings-search-icon"></app-icon>
             <input
+              #massRecipientSearch
               type="search"
               [(ngModel)]="massRecipientSearchTerm"
               (ngModelChange)="onMassRecipientSearchChanged()"
-              class="settings-field settings-field-pad-left settings-field-pad-right"
+              class="settings-field settings-field-pad-left settings-field-pad-right g-search-field__input"
               placeholder="Buscar por nombre, rubro, email o teléfono..."
               aria-label="Buscar receptores de comunicados"
             />
@@ -345,11 +346,11 @@
               *ngIf="massRecipientSearchTerm"
               type="button"
               class="settings-field-action"
-              (click)="clearMassRecipientSearch()"
+              (click)="clearMassRecipientSearch(); massRecipientSearch.focus()"
               title="Limpiar búsqueda"
               aria-label="Limpiar búsqueda de receptores"
             >
-              <app-icon name="x" class="h-4 w-4"></app-icon>
+              <app-icon name="Trash2" class="h-4 w-4" aria-hidden="true"></app-icon>
             </button>
           </div>
 
@@ -799,7 +800,7 @@
               <p class="settings-panel-description">Definí los espacios donde se encuentran las bauleras.</p>
             </div>
           </div>
-          <div class="settings-panel-actions">
+          <div *ngIf="!isObserver" class="settings-panel-actions">
           <button class="settings-btn-primary"
             (click)="openCreateWarehouseModal()">
             <app-icon name="plus" class="w-4 h-4"></app-icon> Nuevo Depósito
@@ -812,17 +813,17 @@
               <tr>
                 <th>Nombre</th>
                 <th>Dirección</th>
-                <th class="settings-col-actions">Acciones</th>
+                <th *ngIf="!isObserver" class="settings-col-actions">Acciones</th>
               </tr>
             </thead>
             <tbody>
               <tr *ngIf="warehouses.length === 0">
-                <td colspan="3" class="settings-panel-empty">No hay depósitos definidos.</td>
+                <td [attr.colspan]="isObserver ? 2 : 3" class="settings-panel-empty">No hay depósitos definidos.</td>
               </tr>
               <tr *ngFor="let wh of warehouses">
                 <td class="settings-cell-strong" data-label="Nombre">{{ wh.name }}</td>
                 <td class="settings-cell-muted" data-label="Dirección">{{ wh.address || '-' }}</td>
-                <td data-label="Acciones">
+                <td *ngIf="!isObserver" data-label="Acciones">
                   <div class="settings-row-actions">
                     <button type="button" class="settings-icon-btn" title="Editar" aria-label="Editar" (click)="openEditWarehouseModal(wh)">
                       <app-icon name="edit" class="w-4 h-4"></app-icon>
@@ -851,7 +852,7 @@
               <p class="settings-panel-description">Configurá los medios disponibles y sus comisiones asociadas.</p>
             </div>
           </div>
-          <div class="settings-panel-actions">
+          <div *ngIf="!isObserver" class="settings-panel-actions">
           <button class="settings-btn-primary"
             (click)="openCreatePaymentMethod()">
             <app-icon name="plus" class="w-4 h-4"></app-icon> Nuevo Medio
@@ -864,14 +865,14 @@
               <tr>
                 <th>Nombre</th>
                 <th class="settings-col-figure">Comisión</th>
-                <th class="settings-col-actions">Acciones</th>
+                <th *ngIf="!isObserver" class="settings-col-actions">Acciones</th>
               </tr>
             </thead>
             <tbody>
               <tr *ngFor="let paymentmeth of paymentMethods">
                 <td class="settings-cell-strong" data-label="Nombre">{{paymentmeth.name}}</td>
                 <td class="settings-cell-figure" data-label="Comisión">{{paymentmeth.commission}} %</td>
-                <td data-label="Acciones">
+                <td *ngIf="!isObserver" data-label="Acciones">
                   <div class="settings-row-actions">
                     <button type="button" class="settings-icon-btn" title="Editar" aria-label="Editar" (click)="openUpdatePaymentModal(paymentmeth)">
                       <app-icon name="edit" class="w-4 h-4"></app-icon>
@@ -950,7 +951,7 @@
               <p class="settings-panel-description">Definí las dimensiones disponibles para organizar las bauleras.</p>
             </div>
           </div>
-          <div class="settings-panel-actions">
+          <div *ngIf="!isObserver" class="settings-panel-actions">
           <button class="settings-btn-primary"
             (click)="openCreateLockerTypeModal()">
             <app-icon name="plus" class="w-4 h-4"></app-icon> Nuevo Tipo
@@ -963,14 +964,14 @@
               <tr>
                 <th>Nombre</th>
                 <th class="settings-col-figure">M³</th>
-                <th class="settings-col-actions">Acciones</th>
+                <th *ngIf="!isObserver" class="settings-col-actions">Acciones</th>
               </tr>
             </thead>
             <tbody>
               <tr *ngFor="let lockerType of lockerTypes">
                 <td class="settings-cell-strong" data-label="Nombre">{{lockerType.name}}</td>
                 <td class="settings-cell-figure" data-label="M³">{{lockerType.m3}} m³</td>
-                <td data-label="Acciones">
+                <td *ngIf="!isObserver" data-label="Acciones">
                   <div class="settings-row-actions">
                     <button type="button" class="settings-icon-btn" title="Editar" aria-label="Editar" (click)="openUpdateLockerTypeModal(lockerType)">
                       <app-icon name="edit" class="w-4 h-4"></app-icon>
@@ -1006,6 +1007,34 @@
           </button>
           </div>
         </div>
+
+        <div class="settings-panel-content space-y-4">
+          <div *ngIf="increaseDefaultLoadError" class="settings-callout settings-callout-danger flex flex-wrap items-center justify-between gap-2" role="alert">
+            <span>No se pudo cargar el aumento predeterminado.</span>
+            <button type="button" class="settings-btn-secondary settings-btn-sm" (click)="loadIncreaseDefault()">Reintentar</button>
+          </div>
+
+          <div>
+            <label class="settings-field-label" for="increase-default-percentage">Aumento predeterminado (%)</label>
+            <div class="flex flex-wrap items-center gap-2">
+              <div class="settings-field-group w-40">
+                <input id="increase-default-percentage"
+                       type="number"
+                       min="0"
+                       max="100"
+                       step="0.01"
+                       [(ngModel)]="increaseDefaultDraft"
+                       [disabled]="isSavingIncreaseDefault" />
+                <span class="settings-field-suffix">%</span>
+              </div>
+              <button type="button" class="settings-btn-primary settings-btn-sm" [disabled]="isSavingIncreaseDefault" (click)="saveIncreaseDefault()">Guardar</button>
+            </div>
+            <p *ngIf="increaseDefault" class="settings-field-hint">
+              Un mes sin aumento programado usa <strong>{{ increaseDefault.percentage | number:'1.0-2' }} %</strong><ng-container *ngIf="!increaseDefault.isStored"> (valor por defecto)</ng-container>. Queda vigente hasta que lo cambies.
+            </p>
+          </div>
+        </div>
+
         <div class="overflow-x-auto overflow-y-hidden flex-1 w-full custom-scrollbar">
           <table class="settings-panel-table min-w-[500px]">
             <thead>

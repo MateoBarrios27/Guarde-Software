@@ -197,7 +197,7 @@ export class ClientsComponent implements OnInit, AfterViewInit, OnDestroy {
   private projectionInFlight = false;
   // Clients in view without projection once it has loaded (calculation failed or no active rental).
   public projectionMissingCount = 0;
-  public projectionIncreaseMissingCount = 0;
+  public projectionIncreaseFromDefaultCount = 0;
   // Searches, filters and sorting reuse the last calculation; payments and edits invalidate it.
   private readonly projectionTtlMs = 60_000;
 
@@ -234,6 +234,8 @@ export class ClientsComponent implements OnInit, AfterViewInit, OnDestroy {
   private consumingClientNavigationQuery = false;
   private readonly dataRefreshSubscription = new Subscription();
 
+  readonly isObserver: boolean;
+
   constructor(
     private clientService: ClientService, 
     private statisticsService: StatisticsService, 
@@ -252,6 +254,13 @@ export class ClientsComponent implements OnInit, AfterViewInit, OnDestroy {
     public authService: AuthService,
   ) 
   {
+    // El Observador usa esta misma pantalla en sólo lectura y con el saldo como único importe.
+    this.isObserver = this.authService.isObserver();
+    if (this.isObserver) {
+      // Filtrar por interés o saldo anterior revelaría importes que no ve.
+      this.quickFiltersList = this.quickFiltersList.filter(
+        filter => filter.value !== 'intereses_impagos' && filter.value !== 'saldo_anterior');
+    }
     this.dataRefreshSubscription.add(
       this.searchSubject.pipe(
         // Sin distinctUntilChanged: un reinicio de filtros vacía la búsqueda sin pasar por el subject,
@@ -1125,8 +1134,9 @@ export class ClientsComponent implements OnInit, AfterViewInit, OnDestroy {
     this.cdr.markForCheck();
 
     if (!this.offlineService.isOnline) {
-      // Load from IndexedDB cache
-      const cached = await this.idb.getCachedClients();
+      // Load from IndexedDB cache. La copia local trae importes que el Observador no ve.
+      const cached = this.isObserver ? [] : await this.idb.getCachedClients();
+      if (this.isObserver) this.showToastNotification('Sin conexión: no se pueden consultar los clientes.', 'error');
       if (loadSequence !== this.clientLoadSequence) return;
       
       // We map the cached Client model (which is simple) to the TableClient format as best as possible
@@ -1157,6 +1167,7 @@ export class ClientsComponent implements OnInit, AfterViewInit, OnDestroy {
         departureStatus: c.departureStatus ?? null,
         interestAmount: c.interestAmount ?? 0,
         lastGeneratedMonthYear: c.lastGeneratedMonthYear,
+        lastRentPending: c.lastRentPending,
         color: c.color,
         status: c.status ?? (c.active ? 'Al día' : 'Baja'),
         nextPaymentDay: this.parseCachedDate(c.nextPaymentDay),
@@ -1323,7 +1334,7 @@ export class ClientsComponent implements OnInit, AfterViewInit, OnDestroy {
   }
 
   get canProject(): boolean {
-    return !this.showInactivos && this.offlineService.isOnline;
+    return !this.isObserver && !this.showInactivos && this.offlineService.isOnline;
   }
 
   get projectionReady(): boolean {
@@ -1406,21 +1417,19 @@ export class ClientsComponent implements OnInit, AfterViewInit, OnDestroy {
       this.clientes = orderByProjectedAmount(this.clientes, this.sortFieldClientes, this.sortDirectionClientes, true);
     }
     this.projectionMissingCount = this.projectionReady ? this.clientes.filter(cliente => !cliente._projection).length : 0;
-    this.projectionIncreaseMissingCount = this.projectionReady ? this.clientes.filter(cliente => cliente._projection?.increasePercentageMissing).length : 0;
+    this.projectionIncreaseFromDefaultCount = this.projectionReady ? this.clientes.filter(cliente => cliente._projection?.increaseFromDefault).length : 0;
     this.calculateTotals();
     this.cdr.markForCheck();
   }
 
-  /** Why the projected rent differs from the current one, or why it could not be raised. */
+  /** Why the projected rent differs from the current one. */
   projectedRentHint(cliente: TableClient): string {
     const projected = this.projectionActive ? cliente._projection : null;
     if (!projected) return '';
-    if (projected.increasePercentageMissing) {
-      return 'Le corresponde un aumento pero no hay porcentaje configurado para ese mes: se muestra el abono vigente.';
-    }
     if (projected.increasePercentage) {
       const percentage = projected.increasePercentage.toLocaleString('es-AR', { maximumFractionDigits: 2 });
-      return `Incluye un aumento del ${percentage} %, redondeado hacia arriba según el medio de pago.`;
+      const increase = projected.increaseFromDefault ? 'el aumento predeterminado' : 'un aumento';
+      return `Incluye ${increase} del ${percentage} %, redondeado hacia arriba según el medio de pago.`;
     }
     return '';
   }
@@ -1898,6 +1907,7 @@ export class ClientsComponent implements OnInit, AfterViewInit, OnDestroy {
   }
 
   onClientCommentChange(cliente: TableClient): void {
+    if (this.isObserver) return;
     if (!cliente.commentUpdatedAt) {
       cliente.commentUpdatedAt = new Date();
     }

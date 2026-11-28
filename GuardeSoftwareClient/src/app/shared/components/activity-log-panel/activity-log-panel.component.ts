@@ -1,6 +1,7 @@
 import { CommonModule } from '@angular/common';
-import { Component, OnInit } from '@angular/core';
+import { Component, OnDestroy, OnInit } from '@angular/core';
 import { FormsModule } from '@angular/forms';
+import { Subscription } from 'rxjs';
 import { ActivityLog, ActivityLogFilter, ActivityLogPage, ActivityLogUser } from '../../../core/models/activity-log';
 import { ActivityLogService } from '../../../core/services/activityLog-service/activity-log.service';
 import { IconComponent } from '../icon/icon.component';
@@ -17,7 +18,9 @@ interface ActivityAreaOption {
   templateUrl: './activity-log-panel.component.html',
   styleUrl: './activity-log-panel.component.css'
 })
-export class ActivityLogPanelComponent implements OnInit {
+export class ActivityLogPanelComponent implements OnInit, OnDestroy {
+  private activityRequest?: Subscription;
+
   constructor(private readonly activityLogService: ActivityLogService) {}
 
   readonly areas: ActivityAreaOption[] = [
@@ -64,6 +67,10 @@ export class ActivityLogPanelComponent implements OnInit {
     this.loadActivities();
   }
 
+  ngOnDestroy(): void {
+    this.activityRequest?.unsubscribe();
+  }
+
   loadUsers(): void {
     this.activityLogService.getActivityLogUsers().subscribe({
       next: users => this.users = users,
@@ -75,7 +82,8 @@ export class ActivityLogPanelComponent implements OnInit {
     this.isLoading = true;
     this.errorMessage = '';
 
-    this.activityLogService.getActivityLogs(this.buildFilter()).subscribe({
+    this.activityRequest?.unsubscribe();
+    this.activityRequest = this.activityLogService.getActivityLogs(this.buildFilter()).subscribe({
       next: (page: ActivityLogPage) => {
         this.activities = page.items ?? [];
         this.totalPages = page.totalPages ?? 0;

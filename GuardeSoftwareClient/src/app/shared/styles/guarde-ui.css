@@ -1058,3 +1058,44 @@ select.g-field {
     padding-bottom: calc(0.75rem + env(safe-area-inset-bottom, 0px));
   }
 }
+
+/* Buscadores con acción para limpiar el texto. */
+.g-search-field {
+  position: relative;
+}
+
+.g-search-field > input.g-search-field__input {
+  padding-inline-end: 2.5rem;
+}
+
+.g-search-field__input::-webkit-search-cancel-button {
+  display: none;
+}
+
+.g-search-field > .g-search-field__clear {
+  position: absolute;
+  inset-inline-end: 0.25rem;
+  inset-block: 0;
+  margin-block: auto;
+  display: grid;
+  place-items: center;
+  width: 2rem;
+  height: min(2rem, calc(100% - 0.25rem));
+  min-height: 0;
+  padding: 0;
+  border: 0;
+  border-radius: 0.5rem;
+  background: transparent;
+  color: #64748b;
+  cursor: pointer;
+}
+
+.g-search-field > .g-search-field__clear:hover {
+  background: #f1f5f9;
+  color: #334155;
+}
+
+.g-search-field > .g-search-field__clear:focus-visible {
+  outline: 2px solid #2563eb;
+  outline-offset: -2px;
+}

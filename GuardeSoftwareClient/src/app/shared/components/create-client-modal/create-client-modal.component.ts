@@ -371,7 +371,7 @@ export class CreateClientModalComponent implements OnInit, OnChanges, OnDestroy 
     });
 
     // 3. Suscripción Legacy
-    if (this.isEditMode) {
+    if (this.isEditMode && !this.isReactivation) {
       ['legacyStartDate', 'legacyInitialAmount', 'legacyNextIncreaseDate'].forEach(field => {
         this.newClientForm.get(field)?.setValidators(Validators.required);
         this.newClientForm.get(field)?.updateValueAndValidity({ emitEvent: false });
@@ -610,22 +610,25 @@ export class CreateClientModalComponent implements OnInit, OnChanges, OnDestroy 
         observaciones: data.notes,
         montoManual: this.isEditMode && !this.isReactivation ? (data.currentRentAmount ?? data.rentAmount) : data.rentAmount,
         billingTypeId: data.billingTypeId || null,
-        isLegacyClient: true, 
-        legacyStartDate: this.formatDateToYYYYMMDD(data.registrationDate), 
-        legacyInitialAmount: data.initialAmount,
-        legacyNextIncreaseDate: this.formatDateToYYYYMM(data.nextIncreaseDay),
-        isLegacy6MonthPromo: data.isSixMonthPromotion ?? data.increaseFrequencyMonths === 6,
         occupiedSpaces: data.occupiedSpaces || 0,
         receiveCommunications: data.receiveCommunications ?? true,
       });
 
+      // En la reactivación el período empieza como un alta: no se precargan ni habilitan los datos de ingreso.
       if (!this.isReactivation) {
+          this.newClientForm.patchValue({
+            isLegacyClient: true,
+            legacyStartDate: this.formatDateToYYYYMMDD(data.registrationDate),
+            legacyInitialAmount: data.initialAmount,
+            legacyNextIncreaseDate: this.formatDateToYYYYMM(data.nextIncreaseDay),
+            isLegacy6MonthPromo: data.isSixMonthPromotion ?? data.increaseFrequencyMonths === 6,
+          });
           const initialLockerIds = this.newClientForm.get('lockersAsignados')?.value || [];
           const validInitialIds = initialLockerIds.filter((id: any): id is number => typeof id === 'number' && id > 0);
           this.newClientForm.get('contractedM3')?.setValue(this.calculateTotalM3(validInitialIds));
+          const legacyFields = ['legacyStartDate', 'legacyInitialAmount', 'legacyNextIncreaseDate', 'isLegacy6MonthPromo', 'prepaidMonths'];
+          legacyFields.forEach(field => this.newClientForm.get(field)?.enable());
       }
-      const legacyFields = ['legacyStartDate', 'legacyInitialAmount', 'legacyNextIncreaseDate', 'isLegacy6MonthPromo', 'prepaidMonths'];
-      legacyFields.forEach(field => this.newClientForm.get(field)?.enable());
   }
 
   get emails(): FormArray { return this.newClientForm.get('emails') as FormArray; }
@@ -848,7 +851,7 @@ export class CreateClientModalComponent implements OnInit, OnChanges, OnDestroy 
       );
     if (formValue.legacyStartDate)
       legacyStartDate = new Date(formValue.legacyStartDate + 'T12:00:00Z');
-  } else if (isEditing) {
+  } else if (isEditing && !this.isReactivation) {
     nextIncreaseDate = this.clientData?.nextIncreaseDay
       ? new Date(this.clientData.nextIncreaseDay)
       : null;

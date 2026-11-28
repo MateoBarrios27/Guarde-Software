@@ -49,7 +49,7 @@ export class CommunicationService {
     const hubUrl = `${baseUrl}/hubs/communications`;
     
     this.hubConnection = new signalR.HubConnectionBuilder()
-      .withUrl(hubUrl)
+      .withUrl(hubUrl, { accessTokenFactory: () => localStorage.getItem('authToken') ?? '' })
       .withAutomaticReconnect()
       .configureLogging(signalR.LogLevel.Information)
       .build();

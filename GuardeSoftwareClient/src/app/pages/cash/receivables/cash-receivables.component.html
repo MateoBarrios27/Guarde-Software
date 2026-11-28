@@ -15,7 +15,16 @@
     <div class="workspace" [class.has-detail]="editing || selectedId !== null">
       <aside class="account-sidebar">
         <div class="list-actions"><button type="button" class="primary" (click)="startEdit()" [disabled]="busy || loading || loadFailed">+ Nueva cuenta</button><button type="button" (click)="load()" [disabled]="busy || loading">Actualizar</button></div>
-        <label>Buscar persona o concepto<input type="search" [(ngModel)]="search" placeholder="Ej.: Juan, celular…" /></label>
+        <div class="receivables-search">
+          <label for="receivables-search">Buscar persona o concepto</label>
+          <div class="g-search-field">
+            <input #receivablesSearch id="receivables-search" class="g-search-field__input" type="search" [(ngModel)]="search" placeholder="Ej.: Juan, celular…" />
+            <button *ngIf="search" type="button" class="g-search-field__clear"
+                    (click)="search = ''; receivablesSearch.focus()" title="Limpiar búsqueda" aria-label="Limpiar búsqueda">
+              <app-icon name="Trash2" class="h-4 w-4" aria-hidden="true"></app-icon>
+            </button>
+          </div>
+        </div>
         <div class="filters" role="group" aria-label="Estado de las cuentas">
           <button type="button" [class.active]="filter === 'pending'" (click)="filter = 'pending'">Pendientes</button>
           <button type="button" [class.active]="filter === 'paid'" (click)="filter = 'paid'">Cobradas</button>

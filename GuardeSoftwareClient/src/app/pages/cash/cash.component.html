@@ -384,9 +384,13 @@
           </span>
         </button>
 
-        <div class="relative w-full sm:w-64">
+        <div class="g-search-field relative w-full sm:w-64">
           <div class="absolute inset-y-0 left-0 flex items-center pl-3 pointer-events-none"><app-icon name="search" class="w-4 h-4 text-gray-400"></app-icon></div>
-          <input type="text" RipTable [(ngModel)]="searchTerm" (input)="filterItems()" placeholder="Buscar conceptos, montos..." class="bg-gray-50 border border-gray-200 text-gray-800 text-sm rounded-xl focus:ring-2 focus:ring-blue-100 focus:border-blue-400 block w-full pl-9 p-2 transition-all shadow-sm">
+          <input #cashSearch aria-label="Buscar gastos por concepto o monto" type="text" [(ngModel)]="searchTerm" (ngModelChange)="filterItems()" placeholder="Buscar conceptos, montos..." class="g-search-field__input bg-gray-50 border border-gray-200 text-gray-800 text-sm rounded-xl focus:ring-2 focus:ring-blue-100 focus:border-blue-400 block w-full pl-9 p-2 transition-all shadow-sm">
+          <button *ngIf="searchTerm" type="button" class="g-search-field__clear"
+                  (click)="searchTerm = ''; filterItems(); cashSearch.focus()" title="Limpiar búsqueda" aria-label="Limpiar búsqueda">
+            <app-icon name="Trash2" class="h-4 w-4" aria-hidden="true"></app-icon>
+          </button>
         </div>
 
         <div class="cash-date-picker-container relative flex items-center gap-1.5 bg-gray-50 rounded-xl border border-gray-200 p-1.5 w-full sm:w-auto justify-between sm:justify-start">
@@ -1037,11 +1041,15 @@
                 <button (click)="addNewRow()" class="flex items-center gap-2 text-white bg-[#111827] hover:bg-[#1f2937] px-4 py-2 rounded-lg transition-colors font-bold text-sm w-full sm:w-auto justify-center">
                   <app-icon name="plus" class="h-3.5 w-3.5 stroke-[2.5]"></app-icon> Agregar fila
                 </button>
-                <div class="relative w-full sm:w-72">
+                <div class="g-search-field relative w-full sm:w-72">
                   <div class="absolute inset-y-0 left-0 flex items-center pl-3 pointer-events-none">
                       <app-icon name="search" class="w-3.5 h-3.5 text-gray-400"></app-icon>
                   </div>
-                  <input type="text" [(ngModel)]="searchTerm" (input)="filterItems()" placeholder="Filtrar fila..." class="bg-white border border-gray-200 text-gray-800 text-xs rounded-lg focus:ring-2 focus:ring-blue-100 focus:border-blue-400 block w-full pl-8 p-1.5 transition-all shadow-sm">
+                  <input #cashRowSearch aria-label="Filtrar filas de gastos" type="text" [(ngModel)]="searchTerm" (ngModelChange)="filterItems()" placeholder="Filtrar fila..." class="g-search-field__input bg-white border border-gray-200 text-gray-800 text-xs rounded-lg focus:ring-2 focus:ring-blue-100 focus:border-blue-400 block w-full pl-8 p-1.5 transition-all shadow-sm">
+                  <button *ngIf="searchTerm" type="button" class="g-search-field__clear"
+                          (click)="searchTerm = ''; filterItems(); cashRowSearch.focus()" title="Limpiar búsqueda" aria-label="Limpiar búsqueda">
+                    <app-icon name="Trash2" class="h-4 w-4" aria-hidden="true"></app-icon>
+                  </button>
                 </div>
               </div>
             </td>

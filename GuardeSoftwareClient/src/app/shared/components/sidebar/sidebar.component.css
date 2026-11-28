@@ -113,3 +113,7 @@
     transition: none;
   }
 }
+
+@media (max-width: 1023px) {
+  .sidebar-closed { visibility: hidden; }
+}

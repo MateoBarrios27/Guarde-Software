@@ -28,6 +28,7 @@ export class PaymentIncreaseModalComponent implements OnChanges, OnDestroy, Afte
 
   isLoadingDefault = false;
   configuredPercentage: number | null = null;
+  configuredFromDefault = false;
   settingsError = '';
   settingsChecked = false;
   @Input() reason = '';
@@ -99,16 +100,18 @@ export class PaymentIncreaseModalComponent implements OnChanges, OnDestroy, Afte
     this.settingsError = '';
     this.settingsChecked = false;
     this.configuredPercentage = null;
+    this.configuredFromDefault = false;
     if (!this.useConfiguredPercentage || !this.increaseYear || this.increaseMonth < 1 || this.increaseMonth > 12) return;
 
     this.isLoadingDefault = true;
-    this.settingsSubscription = this.monthlyIncreaseService.getPercentageForMonth(this.increaseYear, this.increaseMonth)
+    this.settingsSubscription = this.monthlyIncreaseService.getEffectiveForMonth(this.increaseYear, this.increaseMonth)
       .subscribe({
-        next: percentage => {
+        next: ({ percentage, fromDefault }) => {
           this.configuredPercentage = percentage;
+          this.configuredFromDefault = fromDefault;
           this.isLoadingDefault = false;
           this.settingsChecked = true;
-          this.configuredPercentageResolved.emit(percentage ?? 0);
+          this.configuredPercentageResolved.emit(percentage);
         },
         error: () => {
           this.isLoadingDefault = false;

@@ -186,7 +186,7 @@
       <div class="finance-controls-row">
         <div class="finance-search">
           <app-icon name="search" class="finance-search-icon" aria-hidden="true"></app-icon>
-          <input
+          <input #paymentHistorySearch
             type="text"
             [(ngModel)]="searchPayment"
             (input)="filterPayments()"
@@ -194,7 +194,7 @@
             aria-label="Buscar pagos por cliente o identificador"
             class="finance-field finance-search-input"
           />
-          <button *ngIf="searchPayment" type="button" (click)="clearSearch()"
+          <button *ngIf="searchPayment" type="button" (click)="clearSearch(); paymentHistorySearch.focus()"
                   class="finance-search-clear" title="Limpiar búsqueda" aria-label="Limpiar búsqueda">
             <app-icon name="Trash2" class="h-4 w-4"></app-icon>
           </button>
@@ -562,14 +562,18 @@
           </span>
         </div>
 
-        <div class="relative mb-3 shrink-0">
+        <div class="g-search-field relative mb-3 shrink-0">
           <app-icon name="search" class="absolute left-3 top-1/2 -translate-y-1/2 text-gray-400 h-4 w-4 pointer-events-none"></app-icon>
-          <input
+          <input #registrationSearch aria-label="Buscar cliente para registrar un pago"
             type="text"
             [(ngModel)]="searchClient"
             placeholder="Buscar por nombre o ID..."
-            class="pl-9 pr-3 py-2 w-full bg-white border border-gray-200 rounded-xl text-xs text-gray-800 font-medium focus:border-indigo-500 focus:ring-2 focus:ring-indigo-500/10 transition-all outline-none shadow-2xs"
+            class="g-search-field__input pl-9 py-2 w-full bg-white border border-gray-200 rounded-xl text-xs text-gray-800 font-medium focus:border-indigo-500 focus:ring-2 focus:ring-indigo-500/10 transition-all outline-none shadow-2xs"
           />
+          <button *ngIf="searchClient" type="button" class="g-search-field__clear"
+                  (click)="searchClient = ''; registrationSearch.focus()" title="Limpiar búsqueda" aria-label="Limpiar búsqueda">
+            <app-icon name="Trash2" class="h-4 w-4" aria-hidden="true"></app-icon>
+          </button>
         </div>
 
         <div class="payment-client-list overflow-y-auto space-y-2 pr-1 flex-1 min-h-0 custom-scrollbar">

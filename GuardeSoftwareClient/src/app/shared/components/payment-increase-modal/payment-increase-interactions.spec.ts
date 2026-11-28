@@ -46,7 +46,8 @@ describe('Real increase modal focus/input/blur with actual caller calculations',
   let fixture: ComponentFixture<InteractionHost>;
   beforeEach(async () => {
     await TestBed.configureTestingModule({imports: [InteractionHost], providers: [
-      { provide: MonthlyIncreaseService, useValue: { getPercentageForMonth: () => of(6.7).pipe(delay(0)) } }
+      { provide: MonthlyIncreaseService, useValue: {
+        getEffectiveForMonth: () => of({ month: '2026-11', percentage: 6.7, fromDefault: false }).pipe(delay(0)) } }
     ]}).compileComponents();
   });
   afterEach(() => fixture?.destroy());

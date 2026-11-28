@@ -6,7 +6,7 @@
 
 <div #topAnchor class="absolute left-0 top-0 w-full h-[600px] -z-10 opacity-0 pointer-events-none"></div>
 
-  <div *ngIf="activeTab === 'clientes'" class="clients-page space-y-6 pt-6">
+  <div *ngIf="activeTab === 'clientes'" class="clients-page space-y-6 pt-6" [class.clients-page--observer]="isObserver">
     <section class="client-statistics" aria-label="Resumen de clientes">
       <div class="client-stat-total-card">
         <div class="client-stat-total-heading">
@@ -63,16 +63,16 @@
               class="absolute left-3 top-1/2 -translate-y-1/2 text-gray-400 h-4 w-4">
             </app-icon>
             
-            <input
+            <input #clientSearch
               [(ngModel)]="searchClientes"
               
               (ngModelChange)="onSearchChange()"
-              placeholder="Nombre, ID, baulera, CUIT o email..."
-              aria-label="Buscar clientes por nombre, identificador, baulera, CUIT o email"
+              [placeholder]="isObserver ? 'Nombre, baulera, DNI, CUIT o email...' : 'Nombre, ID, baulera, CUIT o email...'"
+              [attr.aria-label]="isObserver ? 'Buscar clientes por nombre, baulera, DNI, CUIT o email' : 'Buscar clientes por nombre, identificador, baulera, CUIT o email'"
               class="clients-search-input w-full sm:w-80 pl-10 pr-12"
               
             />
-            <button *ngIf="searchClientes" type="button" (click)="searchClientes = ''; onSearchChange()"
+            <button *ngIf="searchClientes" type="button" (click)="searchClientes = ''; onSearchChange(); clientSearch.focus()"
                     class="absolute right-1 top-1/2 -translate-y-1/2 flex h-8 w-8 items-center justify-center rounded-lg text-slate-400 hover:bg-slate-100 hover:text-slate-700 focus-visible:outline focus-visible:outline-2 focus-visible:outline-blue-600 z-10" title="Limpiar búsqueda" aria-label="Limpiar búsqueda">
                     <app-icon name="Trash2" class="h-4 w-4"></app-icon>
             </button>
@@ -171,7 +171,7 @@
                   </section>
 
                   <!-- Morosidad -->
-                  <section class="rounded-lg border border-gray-100 bg-gray-50/60 p-2.5">
+                  <section *ngIf="!isObserver" class="rounded-lg border border-gray-100 bg-gray-50/60 p-2.5">
                     <span class="mb-2 block text-[11px] font-bold uppercase tracking-wide text-gray-500">Morosidad</span>
                     <div class="flex flex-wrap gap-1.5">
                       <button *ngFor="let level of arrearsLevels" type="button"
@@ -338,7 +338,7 @@
 
           <!-- Datos proyectados al mes siguiente (los mismos del estado de cuenta proyectado) -->
           <label
-            *ngIf="!showInactivos"
+            *ngIf="!showInactivos && !isObserver"
             class="clients-projection-toggle clients-toolbar-btn select-none"
             [ngClass]="projectionActive ? 'is-active' : ''"
             [class.cursor-pointer]="canProject"
@@ -390,8 +390,8 @@
           <span *ngIf="projectionMissingCount > 0" class="rounded-md bg-[#1D4ED8] px-2 py-1 font-bold text-white" title="No se pudo calcular o no tienen un alquiler activo">
             {{ projectionMissingCount }} sin proyección
           </span>
-          <span *ngIf="projectionIncreaseMissingCount > 0" class="rounded-md bg-[#C2410C] px-2 py-1 font-bold text-white" title="Les corresponde un aumento pero no hay porcentaje configurado para ese mes en Configuración: se muestra su abono vigente.">
-            {{ projectionIncreaseMissingCount }} con aumento sin porcentaje
+          <span *ngIf="projectionIncreaseFromDefaultCount > 0" class="rounded-md bg-[#1D4ED8] px-2 py-1 font-bold text-white" title="El mes no tiene un aumento programado en Configuración: su abono incluye el porcentaje predeterminado.">
+            {{ projectionIncreaseFromDefaultCount }} con aumento predeterminado
           </span>
         </div>
 
@@ -597,7 +597,7 @@
                 </div>
               </th>
 
-              <th class="col-hide-narrow p-4 text-right font-medium cursor-pointer border-b border-gray-200 bg-gray-50" (click)="handleSort('PreviousBalance')">
+              <th *ngIf="!isObserver" class="col-hide-narrow p-4 text-right font-medium cursor-pointer border-b border-gray-200 bg-gray-50" (click)="handleSort('PreviousBalance')">
                 <div class="flex items-center justify-end gap-1 group">
                   Saldo Ant.
                   <span *ngIf="projectionActive" class="client-projection-pill" title="Dato proyectado al mes siguiente">Proy.</span>
@@ -610,7 +610,7 @@
                 </div>
               </th>
 
-              <th class="col-hide-narrow p-4 text-right font-medium cursor-pointer border-b border-gray-200 bg-gray-50" (click)="handleSort('InterestAmount')">
+              <th *ngIf="!isObserver" class="col-hide-narrow p-4 text-right font-medium cursor-pointer border-b border-gray-200 bg-gray-50" (click)="handleSort('InterestAmount')">
                 <div class="flex items-center justify-end gap-1 group">
                   Interés
                   <span *ngIf="projectionActive" class="client-projection-pill" title="Dato proyectado al mes siguiente">Proy.</span>
@@ -623,7 +623,7 @@
                 </div>
               </th>
 
-              <th class="p-4 text-right font-medium cursor-pointer border-b border-gray-200 bg-gray-50" (click)="handleSort('CurrentRent')">
+              <th *ngIf="!isObserver" class="p-4 text-right font-medium cursor-pointer border-b border-gray-200 bg-gray-50" (click)="handleSort('CurrentRent')">
                 <div class="flex items-center justify-end gap-1 group">
                   {{ showInactivos ? 'Último Abono' : 'Abono' }}
                   <span *ngIf="projectionActive" class="client-projection-pill" title="Dato proyectado al mes siguiente">Proy.</span>
@@ -668,9 +668,9 @@
                 </td>
                 <td class="p-4"><div class="skeleton-pulse h-3 w-24 rounded-md"></div></td>
                 <td class="p-4"><div class="skeleton-pulse h-3 w-20 rounded-md"></div></td>
-                <td class="col-hide-narrow p-4"><div class="skeleton-pulse h-3 w-20 rounded-md"></div></td>
-                <td class="col-hide-narrow p-4"><div class="skeleton-pulse h-3 w-16 rounded-md ml-auto"></div></td>
-                <td class="p-4"><div class="skeleton-pulse h-3 w-20 rounded-md ml-auto"></div></td>
+                <td *ngIf="!isObserver" class="col-hide-narrow p-4"><div class="skeleton-pulse h-3 w-20 rounded-md"></div></td>
+                <td *ngIf="!isObserver" class="col-hide-narrow p-4"><div class="skeleton-pulse h-3 w-16 rounded-md ml-auto"></div></td>
+                <td *ngIf="!isObserver" class="p-4"><div class="skeleton-pulse h-3 w-20 rounded-md ml-auto"></div></td>
                 <td class="p-4"><div class="skeleton-pulse h-3 w-20 rounded-md ml-auto"></div></td>
                 <td class="p-4">
                   <div class="flex items-center justify-center gap-2">
@@ -772,8 +772,9 @@
                               (input)="autoResizeTextarea($event); onClientCommentInput(cliente)"
                               (focus)="pinComment(cliente)"
                               (keydown.enter)="onCommentEnter($event, cliente)"
+                              [readonly]="isObserver"
                               class="w-full bg-transparent border-none focus:ring-0 text-sm text-gray-700 p-0 resize-none overflow-hidden min-h-[60px]"
-                              placeholder="Escribe una observación detallada..."></textarea>
+                              [placeholder]="isObserver ? 'Sin observaciones.' : 'Escribe una observación detallada...'"></textarea>
                   </div>
                   <div class="flex items-center justify-between px-3 pb-2.5 border-t border-gray-50 pt-2">
                     <span class="text-[10px] text-gray-400 font-medium">{{ getFormattedUpdatedDate(cliente.commentUpdatedAt, cliente) }}</span>
@@ -816,19 +817,19 @@
                 <span *ngIf="(!showInactivos && !cliente.nextPaymentDay) || (showInactivos && !cliente.deactivationDate)" class="text-gray-400">-</span>
               </td>
 
-              <td class="col-hide-narrow p-4 font-semibold text-right"
+              <td *ngIf="!isObserver" class="col-hide-narrow p-4 font-semibold text-right"
                   [class.client-projected-cell]="projectionActive"
                   [ngClass]="amountClass(cliente, 'previousBalance')">
                 <ng-container *ngTemplateOutlet="amountValue; context: { value: shownAmount(cliente, 'previousBalance') }"></ng-container>
               </td>
 
-              <td class="col-hide-narrow p-4 font-medium text-right"
+              <td *ngIf="!isObserver" class="col-hide-narrow p-4 font-medium text-right"
                   [class.client-projected-cell]="projectionActive"
                   [ngClass]="amountClass(cliente, 'interestAmount')">
                 <ng-container *ngTemplateOutlet="amountValue; context: { value: shownAmount(cliente, 'interestAmount') }"></ng-container>
               </td>
 
-              <td class="p-4 font-semibold text-right"
+              <td *ngIf="!isObserver" class="p-4 font-semibold text-right"
                   [class.client-projected-cell]="projectionActive"
                   [ngClass]="amountClass(cliente, 'currentRent')"
                   [title]="projectedRentHint(cliente)"
@@ -1024,7 +1025,7 @@
 
             </tr>
           </tbody>
-          <tfoot *ngIf="!isLoading" class="font-extrabold text-slate-700 bg-slate-50 sticky bottom-0 z-20">
+          <tfoot *ngIf="!isLoading && !isObserver" class="font-extrabold text-slate-700 bg-slate-50 sticky bottom-0 z-20">
             <tr>
               <td colspan="3" class="px-4 py-2 text-right align-middle border-t border-gray-200 bg-gray-50">
                 <span class="text-xs uppercase tracking-wider text-gray-500 font-bold">

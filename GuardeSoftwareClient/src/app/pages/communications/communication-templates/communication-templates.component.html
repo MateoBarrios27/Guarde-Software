@@ -10,7 +10,7 @@
           <p class="tpl-subtitle">
             {{ mode === 'pick'
               ? 'Elegí una plantilla: completa el asunto y el contenido del comunicado.'
-              : 'Ordená, revisá y editá las plantillas de comunicados.' }}
+              : readOnly ? 'Consultá las plantillas de comunicados.' : 'Ordená, revisá y editá las plantillas de comunicados.' }}
           </p>
         </div>
       </div>
@@ -22,7 +22,7 @@
       </div>
     </header>
 
-    @if (!isLoading() && !storageReady() && mode === 'manage') {
+    @if (!isLoading() && !storageReady() && mode === 'manage' && !readOnly) {
       <p class="tpl-notice">
         <app-icon name="info" class="h-4 w-4 shrink-0"></app-icon>
         <span>Se muestran las plantillas originales. Para ordenarlas, editarlas o crear nuevas falta aplicar la actualización de la base de datos.</span>

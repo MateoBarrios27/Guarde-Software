@@ -18,7 +18,7 @@ import { PaymentIncreaseModalComponent } from '../payment-increase-modal/payment
 import { ClientDetailDTO } from '../../../core/dtos/client/ClientDetailDTO';
 import { FormsModule } from '@angular/forms';
 
-import { forkJoin } from 'rxjs';
+import { forkJoin, of } from 'rxjs';
 import { finalize } from 'rxjs/operators';
 import Swal from '../../services/ui-alert.service';
 import { AccountMovementService } from '../../../core/services/accountMovement-service/account-movement.service';
@@ -43,6 +43,7 @@ import {
 } from '../../../core/dtos/accountMovement/payment-planning.dto';
 import { buildPaymentPlanningBreakdown, roundPlannedRent, roundRentToPaymentStep } from '../../utils/payment-planning.util';
 import { buildCommunicationPreviewDocument } from '../../utils/communication-preview.util';
+import { ClientLockersModalComponent } from '../client-lockers-modal/client-lockers-modal.component';
 
 export interface IClientCommunication {
   id: number;
@@ -72,7 +73,8 @@ const SPANISH_MONTHS = [
     TimeDurationPipe,
     FormsModule,
     MonthPickerComponent,
-    CurrencyFormatDirective
+    CurrencyFormatDirective,
+    ClientLockersModalComponent
 ],
   templateUrl: './client-detail-modal.component.html',
   styleUrl: './client-detail-modal.component.css',
@@ -145,6 +147,10 @@ export class ClientDetailModalComponent implements OnChanges {
     this.abonoFormMonth = Number(match[2]);
   }
 
+  /** El Observador usa esta ficha en sólo lectura, con el saldo como único importe. */
+  readonly isObserver: boolean;
+  public showLockersModal = false;
+
   constructor(
     private accountMovementService: AccountMovementService,
     private communicationService: CommunicationService,
@@ -155,6 +161,7 @@ export class ClientDetailModalComponent implements OnChanges {
     private deleteConfirmation: DeleteConfirmationService
   ) {
     this.isAdmin = this.authService.isAdmin();
+    this.isObserver = this.authService.isObserver();
   }
 
   ngOnChanges(changes: SimpleChanges): void {
@@ -162,14 +169,15 @@ export class ClientDetailModalComponent implements OnChanges {
       const previousClient = changes['client'].previousValue;
       if (!previousClient || previousClient.id !== this.client.id) {
         this.loadHistoriales(this.client.id);
-        this.activeTab = 'movimientos';
+        this.activeTab = this.isObserver ? 'bauleras' : 'movimientos';
+        this.showLockersModal = false;
         this.movementCurrentPage = 1;
         this.commCurrentPage = 1;
         this.lockerCurrentPage = 1;
         this.clearRentalAmountHistory();
         this.showAbonoForm = false;
         this.editingHistId = null;
-        if (this.startPaymentPlanning && !this.authService.isObserver() && this.client.paymentStatus !== 'Baja') {
+        if (this.startPaymentPlanning && !this.isObserver && this.client.paymentStatus !== 'Baja') {
           this.openPaymentPlanningModal();
         }
       }
@@ -211,7 +219,9 @@ export class ClientDetailModalComponent implements OnChanges {
     this.historyError = null; 
 
     forkJoin({
-      movements: this.accountMovementService.getMovementsByClientId(clientId),
+      movements: this.isObserver
+        ? of<AccountMovementDTO[]>([])
+        : this.accountMovementService.getMovementsByClientId(clientId),
       communications: this.communicationService.getCommunicationsByClientId(clientId),
       lockers: this.clientService.getClientLockerHistory(clientId)
     })
@@ -245,6 +255,14 @@ export class ClientDetailModalComponent implements OnChanges {
           this.historyError = 'No se pudieron cargar los historiales. Intente más tarde.';
         },
       });
+  }
+
+  /** Después de reasignar (o ante un conflicto) se vuelven a pedir la ficha y el historial. */
+  reloadAfterLockerChange(): void {
+    this.showLockersModal = false;
+    if (!this.client) return;
+    this.loadHistoriales(this.client.id);
+    this.dataUpdated.emit(this.client.id);
   }
 
   // ── Tab "Bauleras" ──────────────────────────────────────────────────────────
@@ -759,6 +777,7 @@ export class ClientDetailModalComponent implements OnChanges {
       'Moroso Nivel 1': 'text-[#BE123C]',
       'Moroso Nivel 2': 'text-[#BE123C]',
       'Moroso Nivel 3': 'text-[#BE123C]',
+      'Moroso': 'text-[#BE123C]',
       'Pendiente': 'text-[#C2410C]',
       'Baja': 'text-slate-500',
     };
@@ -771,6 +790,7 @@ export class ClientDetailModalComponent implements OnChanges {
       'Moroso Nivel 1': 'alert-triangle',
       'Moroso Nivel 2': 'alert-triangle',
       'Moroso Nivel 3': 'alert-triangle',
+      'Moroso': 'alert-triangle',
       'Pendiente': 'clock',
       'Baja': 'user-x',
     };
@@ -789,7 +809,7 @@ export class ClientDetailModalComponent implements OnChanges {
   }
 
   onClientCommentChange(client: ClientDetailDTO): void {
-    if (!client || !client.id) return;
+    if (!client || !client.id || this.isObserver) return;
     client.commentUpdatedAt = new Date();
     this.clientService.updateClientComment(client.id, client.comment).subscribe({
       next: () => this.dataUpdated.emit(client.id),
@@ -798,7 +818,7 @@ export class ClientDetailModalComponent implements OnChanges {
   }
 
   onClientNotesChange(client: ClientDetailDTO): void {
-    if (!client || !client.id) return;
+    if (!client || !client.id || this.isObserver) return;
     this.clientService.updateClientNotes(client.id, client.notes).subscribe({
       next: () => this.dataUpdated.emit(client.id),
       error: () => Swal.fire('Error', 'No se pudieron actualizar las observaciones del cliente', 'error')

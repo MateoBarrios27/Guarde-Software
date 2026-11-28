@@ -319,6 +319,14 @@ textarea {
   resize: vertical;
 }
 
+.receivables-search label {
+  margin-bottom: 0.4rem;
+}
+
+.receivables-search input {
+  margin-top: 0;
+}
+
 /* Filtro de estado: chips; el elegido se rellena de azul. */
 .filters {
   display: flex;

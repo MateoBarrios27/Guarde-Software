@@ -28,6 +28,7 @@ import { PaymentCompletedNotice, PaymentPresenceService, PaymentPresenceUser } f
 import { DataRefreshService } from '../../core/services/data-refresh-service/data-refresh.service';
 import { CommunicationService, ReceiptDeliveryResult } from '../../core/services/communication-service/communication.service';
 import { projectLatePaymentSurcharge } from '../../core/utils/late-payment-surcharge';
+import { buildReceiptLines, buildRentPreviewConcept, resolveCoverageStart, PaymentConceptLine } from '../../shared/utils/payment-concept.util';
 import { MonthlyInterestService } from '../../core/services/monthlyInterest-service/monthly-interest.service';
 import { MonthlyInterestRule } from '../../core/utils/interest-rule';
 import { AuthService } from '../../core/services/auth-service/auth.service';
@@ -256,6 +257,7 @@ export class FinancesComponent implements OnInit, OnDestroy {
   public selectedSurchargeAction: string = 'next_payment';
   public applyScenarioCInterest: boolean = true;
   public selectedClientLastMonth: string = '';
+  public selectedClientLastRentPending: boolean | undefined;
   public paymentMonthBreakdown: PaymentMonthBreakdown[] = [];
   public selectedClientNextPaymentDay: Date | string | null = null;
   public selectedClientNextIncreaseDay: Date | string | null = null;
@@ -494,6 +496,7 @@ export class FinancesComponent implements OnInit, OnDestroy {
             pendingSurcharge: c.pendingSurcharge,
             interestAmount: c.interestAmount,
             lastGeneratedMonthYear: c.lastGeneratedMonthYear,
+            lastRentPending: c.lastRentPending,
             color: c.color,
             active: c.active,
             departureStatus: c.departureStatus ?? null,
@@ -1191,6 +1194,7 @@ export class FinancesComponent implements OnInit, OnDestroy {
     this.selectedClientDepartureStatus = null;
     this.selectedClientIncreaseAnchorDate = null;
     this.selectedClientLastMonth = '';
+    this.selectedClientLastRentPending = undefined;
     this.selectedClientNextPaymentDay = null;
     this.selectedClientNextIncreaseDay = null;
     this.selectedPlannedPaymentAmount = 0;
@@ -1495,15 +1499,20 @@ export class FinancesComponent implements OnInit, OnDestroy {
     // La base siempre debe ser el alquiler original intocable
     const baseRent = Number(this.originalBaseRentCopy || this.selectedClientRentAmount || 0);
     const currentDebt = this.selectedClientBalance < 0 ? Math.abs(Number(this.selectedClientBalance)) : 0;
+    // Si el último alquiler está pago y solo quedan otros cargos, un adelanto los suma
+    // al alquiler del mes siguiente en vez de tomarlos como ese mes.
+    const rentSettled = !!this.selectedClientLastMonth && this.selectedClientLastRentPending === false;
+    const extraDebt = this.paymentDto.isAdvancePayment && rentSettled ? currentDebt : 0;
+    const debtIsFirstMonth = currentDebt > 0 && extraDebt === 0;
 
     return Array.from({ length: monthsToCover }, (_, index) => {
       const month = this.addMonths(coverageStart.year, coverageStart.month, index);
       const monthComparable = month.year * 100 + month.month;
       
-      let amount = (index === 0 && currentDebt > 0) ? currentDebt : baseRent;
+      let amount = (index === 0 && debtIsFirstMonth) ? currentDebt : baseRent;
 
       // FIX CRÍTICO: Buscamos si para este mes ya se confirmó algún escalón de aumento
-      if (!(index === 0 && currentDebt > 0)) {
+      if (!(index === 0 && debtIsFirstMonth)) {
          // Leemos los aumentos aplicados finales, o la cola si estamos en medio del proceso
          const sourceArray = this.paymentDto.appliedIncreases && this.paymentDto.appliedIncreases.length > 0 
              ? this.paymentDto.appliedIncreases 
@@ -1524,41 +1533,21 @@ export class FinancesComponent implements OnInit, OnDestroy {
         year: month.year,
         month: month.month,
         label: this.formatMonthLabel(month.year, month.month),
-        amount
+        amount: amount + (index === 0 ? extraDebt : 0)
       };
     });
   }
 
   private syncPaymentPreview(): void {
     if (this.isPreviousBalanceSelected) {
-      this.paymentDto.concept = 'Pago de saldo anterior';
+      this.paymentDto.concept = 'Saldo anterior';
       return;
     }
     this.paymentMonthBreakdown = this.buildPaymentMonthBreakdown();
-
-    if (this.paymentDto.isAdvancePayment && this.paymentDto.advanceMonths) {
-      const months = this.paymentDto.advanceMonths;
-      if (this.paymentMonthBreakdown.length > 0) {
-        const monthLabels = this.paymentMonthBreakdown.map(item => item.label);
-        const joinedLabels = monthLabels.length === 1
-          ? monthLabels[0]
-          : `${monthLabels.slice(0, -1).join(', ')} y ${monthLabels[monthLabels.length - 1]}`;
-        this.paymentDto.concept = `Pago de ${months} mes${months === 1 ? '' : 'es'}: ${joinedLabels}`;
-        return;
-      }
-
-      this.paymentDto.concept = `Pago adelantado de ${months} mes${months === 1 ? '' : 'es'}`;
-      return;
-    }
-
-    const firstMonth = this.paymentMonthBreakdown[0];
-    if (firstMonth) {
-      this.paymentDto.concept = `Pago alquiler ${firstMonth.label}`;
-      return;
-    }
-
-    const selectedMonth = this.getSelectedPaymentMonth();
-    this.paymentDto.concept = `Pago alquiler ${this.formatMonthLabel(selectedMonth.year, selectedMonth.month)}`;
+    const onlyCharges = !this.paymentDto.isAdvancePayment && this.selectedClientBalance < 0
+      && this.selectedClientLastRentPending === false && !!this.selectedClientLastMonth;
+    this.paymentDto.concept = onlyCharges ? 'Saldo pendiente' : buildRentPreviewConcept(
+      this.paymentMonthBreakdown.length > 0 ? this.paymentMonthBreakdown : [this.getSelectedPaymentMonth()]);
   }
 
   getSummaryBreakdown(): PaymentMonthBreakdown[] {
@@ -1688,6 +1677,7 @@ export class FinancesComponent implements OnInit, OnDestroy {
     this.showIncreaseOverlay = false;
     this.currentIncreaseFlow = 'none';
     this.selectedClientLastMonth = client.lastGeneratedMonthYear || '';
+    this.selectedClientLastRentPending = client.lastRentPending;
     
     // --- LÓGICA INFALIBLE DE $0 ---
     this.isCurrentMonthPaidFlag = false;
@@ -1709,7 +1699,7 @@ export class FinancesComponent implements OnInit, OnDestroy {
 
     if (this.selectedClientPreviousBalance !== 0 && suggestedAmount === Math.abs(Number(this.selectedClientPreviousBalance)) && suggestedAmount > 0) {
       this.isPreviousBalanceSelected = true;
-      this.paymentDto.concept = 'Pago de saldo anterior';
+      this.paymentDto.concept = 'Saldo anterior';
     }
 
     this.paymentDto.amount = suggestedAmount;
@@ -2011,7 +2001,7 @@ export class FinancesComponent implements OnInit, OnDestroy {
 
       if (this.selectedClientPreviousBalance !== 0 && (newAmount === Math.abs(Number(this.selectedClientPreviousBalance)) || this.newAmount === Math.abs(Number(this.selectedClientPreviousBalance))) && newAmount > 0) {
           this.isPreviousBalanceSelected = true;
-          this.paymentDto.concept = 'Pago de saldo anterior';
+          this.paymentDto.concept = 'Saldo anterior';
       } else if (this.isPreviousBalanceSelected && newAmount !== Math.abs(Number(this.selectedClientPreviousBalance)) && this.newAmount !== Math.abs(Number(this.selectedClientPreviousBalance))) {
           this.isPreviousBalanceSelected = false;
           this.syncPaymentPreview();
@@ -2043,7 +2033,7 @@ export class FinancesComponent implements OnInit, OnDestroy {
 
       if (this.selectedClientPreviousBalance < 0 && debtCancelled === Math.abs(Number(this.selectedClientPreviousBalance)) && debtCancelled > 0) {
           this.isPreviousBalanceSelected = true;
-          this.paymentDto.concept = 'Pago de saldo anterior';
+          this.paymentDto.concept = 'Saldo anterior';
       } else if (this.isPreviousBalanceSelected && debtCancelled !== Math.abs(Number(this.selectedClientPreviousBalance))) {
           this.isPreviousBalanceSelected = false;
           this.syncPaymentPreview();
@@ -2074,7 +2064,7 @@ export class FinancesComponent implements OnInit, OnDestroy {
       this.paymentAmountManuallyEdited = true;
       this.isPreviousBalanceSelected = true;
       this.paymentDto.amount = Math.abs(Number(this.selectedClientPreviousBalance));
-      this.paymentDto.concept = 'Pago de saldo anterior';
+      this.paymentDto.concept = 'Saldo anterior';
       this.onAmountChange(this.paymentDto.amount);
     }
   }
@@ -2146,25 +2136,11 @@ export class FinancesComponent implements OnInit, OnDestroy {
   }
 
   private getCoverageStartMonth(): { year: number; month: number } {
-    // 1. Si no hay historial (cliente ultra nuevo), usamos la fecha base.
-    if (!this.selectedClientLastMonth) {
-      return this.getSelectedPaymentMonth();
-    }
-
-    // 2. Desarmamos el último mes generado por el backend (Ej: "05/2026")
-    const [mStr, yStr] = this.selectedClientLastMonth.split('/');
-    let lastMonth = parseInt(mStr, 10);
-    let lastYear = parseInt(yStr, 10);
-
-    // 3. Si el balance es >= 0, el último mes que figura en la base de datos ya no tiene deuda.
-    // En ese caso, tomamos como base el mes del pago seleccionado para no correr un mes de más.
-    if (this.selectedClientBalance >= 0) {
-        return this.getSelectedPaymentMonth();
-    } else {
-        // Si DEBE PLATA (balance < 0), la plata que traiga ahora se va a aplicar 
-        // a ese mismo último mes para tapar el agujero de deuda.
-        return { year: lastYear, month: lastMonth };
-    }
+    // Un respaldo anterior no informa si el alquiler está pendiente: se deduce del saldo.
+    return resolveCoverageStart(
+      this.parseMonthYear(this.selectedClientLastMonth),
+      this.selectedClientLastRentPending ?? this.selectedClientBalance < 0,
+      this.getSelectedPaymentMonth());
   }
 
   private addMonths(year: number, month: number, delta: number): { year: number; month: number } {
@@ -2235,7 +2211,8 @@ export class FinancesComponent implements OnInit, OnDestroy {
     // 2. VERIFICAMOS SI EL PRÓXIMO MES A DEBITAR TIENE AUMENTO PROGRAMADO
     const nextDebitMonth = this.addMonths(coverageStart.year, coverageStart.month, monthsToCover);
     const nextDebitMonthValue = nextDebitMonth.year * 100 + nextDebitMonth.month;
-    if (nextDebitMonthValue >= currentAnchorValue) {
+    // Un adelanto debita solo los meses elegidos: no hay mes siguiente que actualizar.
+    if (!this.paymentDto.isAdvancePayment && nextDebitMonthValue >= currentAnchorValue) {
       this.hasIncreaseInPeriod = true;
       this.increaseQueue.push({
         year: nextDebitMonth.year,
@@ -2962,7 +2939,8 @@ export class FinancesComponent implements OnInit, OnDestroy {
               paymentIdentifier: this.getClientIdentifierById(payloadToSave.clientId),
               amount: payloadToSave.amount,
               paymentDate: payloadToSave.date,
-              concept: registeredConcept
+              concept: registeredConcept,
+              lines: response?.receiptLines
             });
           } else {
             if (targetReturnUrl) {
@@ -3002,7 +2980,7 @@ export class FinancesComponent implements OnInit, OnDestroy {
     this.receiptTotalAmountCustom = this.receiptConcepts.reduce((acc, curr) => acc + (Number(curr.amount) || 0), 0);
   }
 
-  openReceiptModalFromNewPayment(info: { clientId: number, clientName: string, paymentIdentifier: string, amount: number, paymentDate: Date, concept: string }) {
+  openReceiptModalFromNewPayment(info: { clientId: number, clientName: string, paymentIdentifier: string, amount: number, paymentDate: Date, concept: string, lines?: PaymentConceptLine[] }) {
     this.receiptPaymentInfo = {
       clientId: info.clientId,
       clientName: info.clientName,
@@ -3017,9 +2995,7 @@ export class FinancesComponent implements OnInit, OnDestroy {
     const d = dt.getDate().toString().padStart(2, '0');
     this.receiptDateStr = `${y}-${m}-${d}`;
 
-    this.receiptConcepts = [
-      { description: info.concept || 'SERVICIO DE BAULERAS', amount: info.amount }
-    ];
+    this.receiptConcepts = buildReceiptLines(info.concept, info.amount, info.lines);
     this.recalculateTotalAmount();
     this.resetReceiptDelivery();
     this.showReceiptModal = true;

@@ -36,7 +36,7 @@ const projection = (): ClientProjectedNextMonthResult => ({
   items: [
     projected(1, -20, { increasePercentage: 6.7 }),
     projected(2, -300, { previousBalance: 0, interestAmount: 0 }),
-    projected(3, 10, { previousBalance: 50, statementTotal: 0, increasePercentageMissing: true }),
+    projected(3, 10, { previousBalance: 50, statementTotal: 0, increasePercentage: 10, increaseFromDefault: true }),
   ],
 });
 
@@ -124,7 +124,7 @@ describe('Clients projected next month', () => {
     expect(host().querySelector('.client-projection-banner')?.textContent).toContain('1 sin proyección');
   });
 
-  it('explains an increase included in the rent and flags a due increase that has no configured percentage', async () => {
+  it('explains an increase included in the rent and tells when it is the default percentage', async () => {
     const hints = (row: number) => Array.from(host().querySelectorAll(`#client-row-${row} td[title]`))
       .map(td => td.getAttribute('title') ?? '').filter(Boolean);
 
@@ -135,8 +135,8 @@ describe('Clients projected next month', () => {
 
     expect(hints(1).some(text => text.includes('aumento del 6,7 %') && text.includes('hacia arriba'))).toBeTrue();
     expect(hints(2).some(text => text.includes('aumento'))).toBeFalse();
-    expect(hints(3).some(text => text.includes('no hay porcentaje configurado'))).toBeTrue();
-    expect(host().querySelector('.client-projection-banner')?.textContent).toContain('1 con aumento sin porcentaje');
+    expect(hints(3).some(text => text.includes('aumento predeterminado del 10 %') && text.includes('hacia arriba'))).toBeTrue();
+    expect(host().querySelector('.client-projection-banner')?.textContent).toContain('1 con aumento predeterminado');
   });
 
   it('sorts the loaded rows by projected balance without asking the server again', async () => {

@@ -14,7 +14,7 @@ export const routes: Routes = [
   {
     path: 'dashboard',
     loadComponent: () => import('./pages/dashboard/dashboard.component').then(m => m.DashboardComponent),
-    canActivate: [AuthGuard],
+    canActivate: [AuthGuard, nonObserverGuard],
     data: { title: 'Panel Principal', reuse: true }
   },
   {
@@ -32,13 +32,13 @@ export const routes: Routes = [
   {
     path: 'finances',
     loadComponent: () => import('./pages/finances/finances.component').then(m => m.FinancesComponent),
-    canActivate: [AuthGuard],
+    canActivate: [AuthGuard, nonObserverGuard],
     data: { title: 'Finanzas', reuse: true }
   },
   {
     path: 'chat',
     loadComponent: () => import('./pages/chat/chat.component').then(m => m.ChatComponent),
-    canActivate: [AuthGuard],
+    canActivate: [AuthGuard, nonObserverGuard],
     data: { title: 'Chat en vivo' }
   },
   {
@@ -50,7 +50,7 @@ export const routes: Routes = [
   {
     path: 'reports',
     loadComponent: () => import('./pages/reports/reports.component').then(m => m.ReportsComponent),
-    canActivate: [AuthGuard],
+    canActivate: [AuthGuard, nonObserverGuard],
     data: { title: 'Reportes', reuse: true }
   },
   {
@@ -62,7 +62,7 @@ export const routes: Routes = [
   {
     path: 'settings',
     loadComponent: () => import('./pages/settings/settings.component').then(m => m.SettingsComponent),
-    canActivate: [AuthGuard, nonObserverGuard],
+    canActivate: [AuthGuard],
     data: { title: 'Configuración', reuse: true }
   },
   {

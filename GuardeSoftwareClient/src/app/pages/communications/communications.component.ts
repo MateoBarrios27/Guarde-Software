@@ -231,7 +231,10 @@ export class CommunicationsComponent implements OnInit, OnDestroy {
 
     // Iniciar conexión SignalR y escuchar actualizaciones
     this.ensureQuillStylesheet();
-    this.commService.startSignalRConnection();
+    // El aviso en vivo es interno: el Observador consulta al abrir la pantalla.
+    if (!this.authService.isObserver()) {
+      this.commService.startSignalRConnection();
+    }
     this.signalRSubscription = this.commService.onCommunicationUpdated$.subscribe((id) => {
       // Recargar listado en segundo plano
       this.loadCommunications();
