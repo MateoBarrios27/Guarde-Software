@@ -7,5 +7,7 @@
     <ProjectReference Include="../../GuardeSoftwareAPI/GuardeSoftwareAPI.csproj" />
     <None Include="../../Database/Update_Add_ClientPaymentMethodChanges.sql" Link="migration.sql" CopyToOutputDirectory="PreserveNewest" />
     <None Include="../../Database/Update_Add_PaymentComponentAllocations.sql" Link="payment-allocations.sql" CopyToOutputDirectory="PreserveNewest" />
+    <None Include="../../Database/Update_Add_PaymentCollectionDecisions.sql" Link="collection-migration.sql" CopyToOutputDirectory="PreserveNewest" />
+    <None Include="../../Database/Update_Fix_ArrearsLevels.sql" Link="arrears-migration.sql" CopyToOutputDirectory="PreserveNewest" />
   </ItemGroup>
 </Project>
