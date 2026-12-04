@@ -3,7 +3,7 @@ import { environment } from '../../../../environments/environments';
 import { HttpClient } from '@angular/common/http';
 import { Observable, tap } from 'rxjs';
 import { AccountMovement } from '../../models/account-movement';
-import { AccountMovementDTO, MovementStatisticsDTO } from '../../dtos/accountMovement/account-movement.dto';
+import { AccountMovementDTO, MovementDeleteImpact, MovementStatisticsDTO } from '../../dtos/accountMovement/account-movement.dto';
 import { CreateAccountMovementDTO } from '../../dtos/accountMovement/create-account-movement.dto';
 import {
   PaymentPlanningContext,
@@ -45,6 +45,11 @@ export class AccountMovementService {
     return this.httpCliente.post<AccountMovementDTO>(`${this.url}/AccountMovement`, dto).pipe(
       tap(() => this.dataRefresh.notify(['finances', 'clients'])),
     );
+  }
+
+  /** Solo lectura: cuánto del débito ya está pago y quedaría a favor si se borra. */
+  getDeleteImpact(movementId: number): Observable<MovementDeleteImpact> {
+    return this.httpCliente.get<MovementDeleteImpact>(`${this.url}/AccountMovement/${movementId}/delete-impact`);
   }
 
   deleteMovement(movementId: number): Observable<void> {

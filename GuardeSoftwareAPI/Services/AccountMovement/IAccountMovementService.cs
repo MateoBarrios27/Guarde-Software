@@ -17,6 +17,7 @@ namespace GuardeSoftwareAPI.Services.accountMovement
 		Task<bool> CreateAccountMovementTransactionAsync(AccountMovement accountMovement, SqlConnection connection, SqlTransaction transaction);
 		Task<List<AccountMovement>> GetAccountMovementListByClientIdAsync(int clientId);
 		Task<bool> DeleteAccountMovementAsync(int movementId);
+		Task<MovementDeleteImpactDto> GetDeleteImpactAsync(int movementId);
 		Task<AccountMovement> CreateManualMovementAsync(CreateAccountMovementDTO dto);
 		Task<bool> IsDebitAlreadyCreatedAsync(int rentalId, string concept, SqlConnection conn, SqlTransaction trans);
         Task<PaymentPlanningContextDto> GetPaymentPlanningContextAsync(int clientId, int months);

@@ -53,13 +53,13 @@ namespace GuardeSoftwareAPI.Dao
                 LEFT JOIN rentals payment_rental ON payment_rental.rental_id = COALESCE(
                     CASE WHEN ISJSON(al.new_value) = 1 THEN TRY_CONVERT(INT, JSON_VALUE(al.new_value, '$.RentalId')) END,
                     CASE WHEN ISJSON(al.old_value) = 1 THEN TRY_CONVERT(INT, JSON_VALUE(al.old_value, '$.RentalId')) END
-                ) AND al.table_name = 'payments'
+                ) AND al.table_name IN ('payments', 'account_movements')
                 LEFT JOIN clients pc ON pc.client_id = COALESCE(
                     p.client_id,
                     CASE WHEN ISJSON(al.new_value) = 1 THEN TRY_CONVERT(INT, JSON_VALUE(al.new_value, '$.ClientId')) END,
                     CASE WHEN ISJSON(al.old_value) = 1 THEN TRY_CONVERT(INT, JSON_VALUE(al.old_value, '$.ClientId')) END,
                     payment_rental.client_id
-                ) AND al.table_name = 'payments'
+                ) AND al.table_name IN ('payments', 'account_movements')
                 ORDER BY al.log_date DESC, al.activity_log_id DESC";
 
             return await accessDB.GetTableAsync("activity_log", query);
@@ -133,13 +133,13 @@ namespace GuardeSoftwareAPI.Dao
                 LEFT JOIN rentals payment_rental ON payment_rental.rental_id = COALESCE(
                     CASE WHEN ISJSON(al.new_value) = 1 THEN TRY_CONVERT(INT, JSON_VALUE(al.new_value, '$.RentalId')) END,
                     CASE WHEN ISJSON(al.old_value) = 1 THEN TRY_CONVERT(INT, JSON_VALUE(al.old_value, '$.RentalId')) END
-                ) AND al.table_name = 'payments'
+                ) AND al.table_name IN ('payments', 'account_movements')
                 LEFT JOIN clients pc ON pc.client_id = COALESCE(
                     p.client_id,
                     CASE WHEN ISJSON(al.new_value) = 1 THEN TRY_CONVERT(INT, JSON_VALUE(al.new_value, '$.ClientId')) END,
                     CASE WHEN ISJSON(al.old_value) = 1 THEN TRY_CONVERT(INT, JSON_VALUE(al.old_value, '$.ClientId')) END,
                     payment_rental.client_id
-                ) AND al.table_name = 'payments'
+                ) AND al.table_name IN ('payments', 'account_movements')
                 {whereClause}
                 ORDER BY al.log_date DESC, al.activity_log_id DESC
                 OFFSET @offset ROWS FETCH NEXT @page_size ROWS ONLY";
@@ -162,13 +162,13 @@ namespace GuardeSoftwareAPI.Dao
                 LEFT JOIN rentals payment_rental ON payment_rental.rental_id = COALESCE(
                     CASE WHEN ISJSON(al.new_value) = 1 THEN TRY_CONVERT(INT, JSON_VALUE(al.new_value, '$.RentalId')) END,
                     CASE WHEN ISJSON(al.old_value) = 1 THEN TRY_CONVERT(INT, JSON_VALUE(al.old_value, '$.RentalId')) END
-                ) AND al.table_name = 'payments'
+                ) AND al.table_name IN ('payments', 'account_movements')
                 LEFT JOIN clients pc ON pc.client_id = COALESCE(
                     p.client_id,
                     CASE WHEN ISJSON(al.new_value) = 1 THEN TRY_CONVERT(INT, JSON_VALUE(al.new_value, '$.ClientId')) END,
                     CASE WHEN ISJSON(al.old_value) = 1 THEN TRY_CONVERT(INT, JSON_VALUE(al.old_value, '$.ClientId')) END,
                     payment_rental.client_id
-                ) AND al.table_name = 'payments'
+                ) AND al.table_name IN ('payments', 'account_movements')
                 {whereClause}";
 
             object countResult = await accessDB.ExecuteScalarAsync(countQuery, BuildFilterParameters(filter));

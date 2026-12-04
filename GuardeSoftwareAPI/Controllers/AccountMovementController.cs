@@ -91,6 +91,28 @@ namespace GuardeSoftwareAPI.Controllers
         /// <summary>
         /// Elimina un movimiento de cuenta específico por su ID.
         /// </summary>
+        /// <summary>
+        /// Qué pasaría si se borra el movimiento (solo lectura): cuánto del débito ya está pago.
+        /// </summary>
+        [HttpGet("{movementId}/delete-impact")]
+        public async Task<IActionResult> GetDeleteImpact(int movementId)
+        {
+            if (movementId <= 0) return BadRequest(new { message = "El ID de movimiento es inválido." });
+            try
+            {
+                return Ok(await _accountMovementService.GetDeleteImpactAsync(movementId));
+            }
+            catch (KeyNotFoundException ex)
+            {
+                return NotFound(new { message = ex.Message });
+            }
+            catch (Exception ex)
+            {
+                _logger.LogError(ex, "Error al calcular el impacto de borrar el movimiento {MovementId}.", movementId);
+                return StatusCode(500, new { message = "No se pudo calcular el impacto del borrado." });
+            }
+        }
+
         [HttpDelete("{movementId}")]
         public async Task<IActionResult> DeleteMovement(int movementId)
         {

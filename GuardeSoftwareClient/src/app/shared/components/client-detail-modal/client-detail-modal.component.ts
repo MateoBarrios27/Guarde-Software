@@ -18,7 +18,7 @@ import { PaymentIncreaseModalComponent } from '../payment-increase-modal/payment
 import { ClientDetailDTO } from '../../../core/dtos/client/ClientDetailDTO';
 import { FormsModule } from '@angular/forms';
 
-import { forkJoin, of } from 'rxjs';
+import { firstValueFrom, forkJoin, of } from 'rxjs';
 import { finalize } from 'rxjs/operators';
 import Swal from '../../services/ui-alert.service';
 import { AccountMovementService } from '../../../core/services/accountMovement-service/account-movement.service';
@@ -31,6 +31,7 @@ import { CurrencyFormatDirective } from '../../directives/currency-format.direct
 import { NgxPaginationModule } from 'ngx-pagination';
 import { TimeDurationPipe } from '../../pipes/time-duration.pipe';
 import { DeleteConfirmationService } from '../../services/delete-confirmation.service';
+import { buildMovementDeleteConfirmation } from '../../utils/movement-delete-confirmation.util';
 import { ClientLockerHistory } from '../../../core/models/client-locker-history';
 import { ClientService, RentalAmountHistoryItem } from '../../../core/services/client-service/client.service';
 import { buildRentalAmountTimeline, RentalAmountTimelineEntry } from '../../utils/rental-amount-timeline.util';
@@ -749,9 +750,8 @@ export class ClientDetailModalComponent implements OnChanges {
     if (!this.client) return;
     const clientId = this.client.id; 
 
-    const confirmed = await this.deleteConfirmation.confirm({
-      message: 'Esta acción no se puede revertir. Se eliminará este movimiento.'
-    });
+    const impact = await firstValueFrom(this.accountMovementService.getDeleteImpact(movementId)).catch(() => null);
+    const confirmed = await this.deleteConfirmation.confirm(buildMovementDeleteConfirmation(impact));
     if (!confirmed) return;
 
     this.isLoadingHistory = true;

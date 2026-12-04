@@ -26,6 +26,7 @@ export class ActivityLogPanelComponent implements OnInit, OnDestroy {
   readonly areas: ActivityAreaOption[] = [
     { value: 'clients', label: 'Clientes' },
     { value: 'payments', label: 'Pagos' },
+    { value: 'account_movements', label: 'Movimientos' },
     { value: 'lockers', label: 'Bauleras' },
     { value: 'payment_methods', label: 'Medios de pago' },
     { value: 'communications', label: 'Comunicaciones' },
@@ -178,6 +179,10 @@ export class ActivityLogPanelComponent implements OnInit, OnDestroy {
       return this.paymentSummary(activity);
     }
 
+    if (area === 'account_movements' && ['CREATE', 'DELETE'].includes(action)) {
+      return this.movementSummary(activity);
+    }
+
     const newSnapshot = this.parseSnapshot(activity.newValue);
     const oldSnapshot = this.parseSnapshot(activity.oldValue);
     const snapshot = newSnapshot ?? oldSnapshot;
@@ -319,6 +324,29 @@ export class ActivityLogPanelComponent implements OnInit, OnDestroy {
     const summary = action === 'CREATE' ? 'Se registró un nuevo pago.' : 'Se dio de baja al pago.';
 
     return `${summary.slice(0, -1)} (${this.paymentContext(activity, primarySnapshot, fallbackSnapshot)}).`;
+  }
+
+  private movementSummary(activity: ActivityLog): string {
+    const snapshots = [this.parseSnapshot(activity.newValue), this.parseSnapshot(activity.oldValue)];
+    const action = activity.action?.toUpperCase();
+    const kind = String(this.firstSnapshotValue(snapshots, ['Kind', 'kind']) ?? '').toUpperCase();
+    const summary = action === 'DELETE' ? 'Se eliminó un movimiento'
+      : kind === 'PLAN' ? 'Se planificó un pago' : 'Se registró un movimiento manual';
+    const clientName = this.firstSnapshotValue(snapshots, ['ClientName', 'clientName']) ?? activity.paymentClientFullName;
+    const clientNumber = activity.paymentClientPaymentIdentifier;
+    const concept = this.firstSnapshotValue(snapshots, ['Concept', 'concept']);
+    const amount = this.firstSnapshotValue(snapshots, ['Amount', 'amount']) ?? activity.paymentAmount;
+    const covered = Number(this.firstSnapshotValue(snapshots, ['CoveredAmount', 'coveredAmount']) ?? 0);
+
+    const parts = [
+      this.hasMeaningfulValue(clientName) ? String(clientName).trim() : 'Cliente no disponible',
+      this.hasMeaningfulValue(clientNumber) ? `N° ${this.formatClientNumber(clientNumber)}` : null,
+      this.hasMeaningfulValue(concept) ? String(concept).trim() : null,
+      this.hasMeaningfulValue(amount) ? `Monto: ${this.formatMoney(amount)}` : null,
+      action === 'DELETE' && covered > 0 ? `Estaba pago: ${this.formatMoney(covered)}` : null
+    ].filter((part): part is string => !!part);
+
+    return `${summary} (${parts.join(' · ')}).`;
   }
 
   private paymentContext(
@@ -494,6 +522,7 @@ export class ActivityLogPanelComponent implements OnInit, OnDestroy {
       warehouses: 'un nuevo depósito',
       locker_types: 'un nuevo tipo de baulera',
       rental_amount_history: 'un nuevo abono',
+      account_movements: 'un nuevo movimiento',
       users: 'un nuevo usuario'
     };
 
@@ -510,6 +539,7 @@ export class ActivityLogPanelComponent implements OnInit, OnDestroy {
       warehouses: 'el depósito',
       locker_types: 'el tipo de baulera',
       rental_amount_history: 'el abono',
+      account_movements: 'el movimiento',
       users: 'el usuario'
     };
 
@@ -526,6 +556,7 @@ export class ActivityLogPanelComponent implements OnInit, OnDestroy {
       warehouses: 'al depósito',
       locker_types: 'al tipo de baulera',
       rental_amount_history: 'al abono',
+      account_movements: 'al movimiento',
       users: 'al usuario'
     };
 
@@ -542,6 +573,7 @@ export class ActivityLogPanelComponent implements OnInit, OnDestroy {
       warehouses: 'del depósito',
       locker_types: 'del tipo de baulera',
       rental_amount_history: 'del abono',
+      account_movements: 'del movimiento',
       users: 'del usuario'
     };
 
