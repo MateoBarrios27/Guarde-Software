@@ -436,3 +436,7 @@ FodyWeavers.xsd
 /Database/Correct_*.sql
 /Database/Invoicing_*
 /Database/README_Invoicing.md
+
+# Graphify: local environment and generated code index (rebuild with tools/graphify).
+/tools/graphify/.venv/
+/graphify-out/
