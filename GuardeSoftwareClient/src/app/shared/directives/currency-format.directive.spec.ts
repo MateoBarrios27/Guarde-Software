@@ -177,7 +177,7 @@ describe('CurrencyFormatDirective', () => {
       type('1234567');
 
       const seen: string[] = [];
-      const models: Array<number | null> = [];
+      const models: (number | null)[] = [];
       for (let i = 0; i < 7; i++) {
         backspace();
         seen.push(input.value);
@@ -336,6 +336,114 @@ describe('CurrencyFormatDirective', () => {
 
       expect(input.value).toBe('');
       expect(modelValue).toBeNull();
+    });
+  });
+
+  // Caja muestra los montos guardados con centavos (1.234,50). Con el cursor a la
+  // izquierda de la coma se escriben enteros; a los centavos se pasa sólo
+  // ubicándose después de la coma o escribiéndola.
+  describe('integer and cents sides', () => {
+    beforeEach(() => directive.writeValue(1234.5)); // 1.234,50
+
+    it('keeps typing integers with the caret just before the comma', () => {
+      moveCursorTo(5); // 1.234|,50
+
+      type('7');
+      expect(input.value).toBe('12.347,50');
+      expect(input.selectionStart).toBe(6);
+
+      type('8');
+      expect(input.value).toBe('123.478,50');
+      expect(input.selectionStart).toBe(7);
+      expect(modelValue).toBe(123478.5);
+    });
+
+    it('keeps typing integers in the middle of the integer part', () => {
+      moveCursorTo(3); // 1.2|34,50
+
+      type('99');
+
+      expect(input.value).toBe('129.934,50');
+      expect(input.selectionStart).toBe(5);
+      expect(modelValue).toBe(129934.5);
+    });
+
+    it('keeps the caret before the comma when deleting integers', () => {
+      moveCursorTo(5); // 1.234|,50
+
+      backspace();
+      expect(input.value).toBe('123,50');
+      expect(input.selectionStart).toBe(3);
+
+      backspace();
+      expect(input.value).toBe('12,50');
+      expect(input.selectionStart).toBe(2);
+      expect(modelValue).toBe(12.5);
+    });
+
+    it('jumps to the cents when the comma is typed from the integer side', () => {
+      moveCursorTo(3); // 1.2|34,50
+
+      type(',');
+      expect(input.value).toBe('1.234,50');
+      expect(input.selectionStart).toBe(6);
+
+      type('75');
+      expect(input.value).toBe('1.234,75');
+      expect(modelValue).toBe(1234.75);
+    });
+
+    it('also jumps to the cents with a typed dot', () => {
+      moveCursorTo(5);
+
+      type('.');
+
+      expect(input.value).toBe('1.234,50');
+      expect(input.selectionStart).toBe(6);
+    });
+
+    it('stays on the cents side when the comma is typed there', () => {
+      moveCursorTo(7); // 1.234,5|0
+
+      type(',');
+
+      expect(input.value).toBe('1.234,50');
+      expect(input.selectionStart).toBe(7);
+    });
+
+    it('replaces the cents in order when typing after the comma', () => {
+      moveCursorTo(6); // 1.234,|50
+
+      type('7');
+      expect(input.value).toBe('1.234,75');
+      expect(input.selectionStart).toBe(7);
+
+      type('3');
+      expect(input.value).toBe('1.234,73');
+      expect(input.selectionStart).toBe(8);
+      expect(modelValue).toBe(1234.73);
+    });
+
+    it('moves over the comma with Backspace instead of merging the cents', () => {
+      moveCursorTo(6); // 1.234,|50
+
+      backspace();
+      expect(input.value).toBe('1.234,50');
+      expect(input.selectionStart).toBe(5);
+      expect(modelValue).toBe(1234.5);
+
+      type('6');
+      expect(input.value).toBe('12.346,50');
+    });
+
+    it('moves over the comma with Delete instead of merging the cents', () => {
+      moveCursorTo(5); // 1.234|,50
+
+      del();
+
+      expect(input.value).toBe('1.234,50');
+      expect(input.selectionStart).toBe(6);
+      expect(modelValue).toBe(1234.5);
     });
   });
 });
