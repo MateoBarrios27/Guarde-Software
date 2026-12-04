@@ -634,7 +634,13 @@ export class ClientsComponent implements OnInit, AfterViewInit, OnDestroy {
   private loadSupportingData(): void {
     this.warehouseService.getWarehouses().subscribe(data => { this.warehouses = data; this.refreshTagsPopoverLayout(); this.cdr.markForCheck(); });
     this.billingTypeService.getBillingTypes().subscribe(data => { this.billingTypes = data; this.refreshTagsPopoverLayout(); this.cdr.markForCheck(); });
-    this.paymentMethodService.getPaymentMethods().subscribe(data => { this.paymentMethods = data; this.refreshTagsPopoverLayout(); this.cdr.markForCheck(); });
+    this.paymentMethodService.getPaymentMethods().subscribe(data => {
+      this.paymentMethods = data;
+      // Si las filas llegaron antes que el catálogo (offline), completar la sigla del método.
+      for (const c of this.clientes) this.applyPaymentMethodBadge(c);
+      this.refreshTagsPopoverLayout();
+      this.cdr.markForCheck();
+    });
     this.lockerTypeService.getLockerTypes().subscribe(data => { this.lockerTypes = data; this.refreshTagsPopoverLayout(); this.cdr.markForCheck(); });
   }
 
@@ -1237,13 +1243,13 @@ export class ClientsComponent implements OnInit, AfterViewInit, OnDestroy {
         projectionRequest === null ? null : firstValueFrom(this.clientService.getProjectedNextMonth()),
       ]);
       if (loadSequence !== this.clientLoadSequence) return;
+      if (projected && projectionRequest === this.projectionRequestId) this.storeProjection(projected);
       this.clientes = result.items;
       this.totalClientes = result.totalCount;
       this.precomputeClientProps();
       this.applyProjection();
       this.isLoading = false;
       this.cdr.markForCheck();
-      if (projected && projectionRequest === this.projectionRequestId) this.storeProjection(projected);
       void this.ensureProjection();
     } catch (err) {
       if (loadSequence !== this.clientLoadSequence) return;
@@ -1312,7 +1318,37 @@ export class ClientsComponent implements OnInit, AfterViewInit, OnDestroy {
         c._bgColor = '';
         c._colorLight = null;
       }
+      this.applyPaymentMethodBadge(c);
     }
+  }
+
+  /** B = banco/transferencia, E = efectivo, MP = Mercado Pago (en producción el método se llama «MP»). */
+  private applyPaymentMethodBadge(c: TableClient): void {
+    const id = c.preferredPaymentMethodId ?? 0;
+    // Offline la fila trae sólo el id: el nombre sale del catálogo de métodos.
+    const name = (c.preferredPaymentMethod || (id > 0 ? this.paymentMethods.find(p => p.id === id)?.name : '') || '').trim();
+    if (!name) {
+      c._paymentMethodCode = null;
+      c._paymentMethodName = null;
+      c._paymentMethodTone = null;
+      return;
+    }
+    const key = name.normalize('NFD').replace(/[̀-ͯ]/g, '').toLowerCase();
+    let code: string;
+    let tone: 'bank' | 'cash' | 'mp' | 'other';
+    if (key === 'mp' || key.includes('mercado')) {
+      code = 'MP'; tone = 'mp';
+    } else if (key.includes('efectivo')) {
+      code = 'E'; tone = 'cash';
+    } else if (key.includes('transfer') || key.includes('banc')) {
+      code = 'B'; tone = 'bank';
+    } else {
+      code = name.split(/\s+/).map(w => w.charAt(0)).join('').slice(0, 2).toUpperCase();
+      tone = 'other';
+    }
+    c._paymentMethodCode = code;
+    c._paymentMethodName = name;
+    c._paymentMethodTone = tone;
   }
 
   handleSort(field: string): void {
@@ -1417,6 +1453,12 @@ export class ClientsComponent implements OnInit, AfterViewInit, OnDestroy {
     this.applyProjection();
   }
 
+  private storeProjection(result: ClientProjectedNextMonthResult): void {
+    this.projection = new Map(result.items.map(item => [item.clientId, item]));
+    this.projectionTargetMonth = this.parseCachedDate(result.targetMonth);
+    this.projectionLoadedAt = Date.now();
+  }
+
   /** Attaches each client's projection (or clears it), reorders by projected amounts and refreshes totals. */
   private applyProjection(): void {
     const active = this.projectionActive;
@@ -1453,12 +1495,6 @@ export class ClientsComponent implements OnInit, AfterViewInit, OnDestroy {
     const value = this.shownAmount(cliente, column);
     if (value === null) return 'text-gray-400';
     switch (column) {
-  private storeProjection(result: ClientProjectedNextMonthResult): void {
-    this.projection = new Map(result.items.map(item => [item.clientId, item]));
-    this.projectionTargetMonth = this.parseCachedDate(result.targetMonth);
-    this.projectionLoadedAt = Date.now();
-  }
-
       case 'interestAmount': return value > 0 ? 'text-red-600' : 'text-gray-400';
       case 'currentRent': return value > 0 ? 'text-blue-700' : 'text-gray-400';
       default: return value >= 0 ? 'text-green-600' : 'text-red-600';

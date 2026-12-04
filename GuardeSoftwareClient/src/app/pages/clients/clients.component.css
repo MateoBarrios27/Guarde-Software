@@ -296,11 +296,29 @@ tr.client-row.has-color > td:last-child {
   box-shadow: 0 1px 4px rgba(0, 0, 0, 0.16);
 }
 
+/* El N° es un dato de la fila, no un estado: texto pesado sin cápsula. */
 .client-payment-id-badge {
-  background: #f3f4f6;
-  color: #374151;
+  flex-shrink: 0;
+  margin-right: 0.1rem;
+  color: #334155;
+  font-size: 0.75rem;
+  font-weight: 800;
+  line-height: 1.2;
   font-variant-numeric: tabular-nums;
+  white-space: nowrap;
 }
+
+/* Método de pago preferido: sigla sólida, ancho mínimo igual para B, E y MP. */
+.client-pm-badge {
+  justify-content: center;
+  min-width: 1.6rem;
+  color: #ffffff;
+  letter-spacing: 0.04em;
+}
+.client-pm-badge--bank { background: #4f46e5; }
+.client-pm-badge--cash { background: #15803d; }
+.client-pm-badge--mp { background: #0284c7; }
+.client-pm-badge--other { background: #475569; }
 
 .client-increase-badge {
   background: #facc15;

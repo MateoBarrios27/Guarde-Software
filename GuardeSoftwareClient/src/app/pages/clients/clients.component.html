@@ -659,7 +659,7 @@
               <tr *ngFor="let i of [1,2,3,4,5,6,7,8,9,10]" class="border-b">
                 <td class="py-2 px-4">
                   <div class="flex items-center gap-3">
-                    <div class="skeleton-pulse w-8 h-8 rounded-full"></div>
+                    <div class="skeleton-pulse w-10 h-10 rounded-full"></div>
                     <div class="flex flex-col gap-1.5">
                       <div class="skeleton-pulse h-3 w-32 rounded-md"></div>
                       <div class="skeleton-pulse h-2.5 w-20 rounded-md"></div>
@@ -698,7 +698,7 @@
             >
               <td class="py-2 px-4 relative">
                 <div class="flex items-center gap-3">
-                  <div class="relative w-8 h-8 rounded-full flex items-center justify-center flex-shrink-0 transition-all shadow-sm cursor-pointer border border-black/10"
+                  <div class="relative w-10 h-10 rounded-full flex items-center justify-center flex-shrink-0 transition-all shadow-sm cursor-pointer border border-black/10"
                        [style.backgroundColor]="isClientLeaving(cliente) ? '#dc2626' : (cliente.color || '#dbeafe')"
                        [style.color]="isClientLeaving(cliente) || cliente.color ? '#ffffff' : '#1e40af'"
                   >
@@ -710,13 +710,20 @@
                            (change)="onClientColorChange(cliente, $any($event.target).value)"
                            title="Cambiar color del cliente"
                            class="absolute inset-0 w-full h-full opacity-0 cursor-pointer z-10" />
-                    <span class="text-sm font-bold pointer-events-none">{{ cliente.fullName.charAt(0) }}</span>
+                    <span class="text-base font-extrabold pointer-events-none">{{ cliente.fullName.charAt(0) }}</span>
                   </div>
                   <div>
                     <div class="flex items-center gap-2">
                       <div class="client-badge-group">
-                        <span *ngIf="cliente.paymentIdentifier" class="client-table-badge client-payment-id-badge">
+                        <span *ngIf="cliente.paymentIdentifier" class="client-payment-id-badge" title="Número de cliente">
                           N° {{ cliente.paymentIdentifier | number : "1.2-2" }}
+                        </span>
+                        <span *ngIf="cliente._paymentMethodCode"
+                              class="client-table-badge client-pm-badge"
+                              [ngClass]="'client-pm-badge--' + cliente._paymentMethodTone"
+                              [title]="'Método de pago: ' + cliente._paymentMethodName"
+                              [attr.aria-label]="'Método de pago: ' + cliente._paymentMethodName">
+                          {{ cliente._paymentMethodCode }}
                         </span>
                         <span *ngIf="isClientLeaving(cliente)" class="client-table-badge client-leaving-badge">
                           SE VA
