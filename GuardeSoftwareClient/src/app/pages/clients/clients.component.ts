@@ -1,6 +1,6 @@
 import { isTableViewAtBottom, toggleTableScroll } from '../../shared/utils/table-scroll.util';
 import { ClientAmountColumn, displayedAmount, orderByProjectedAmount, projectableSortColumn, sumDisplayedAmounts } from './client-projection.util';
-import { ClientProjectedNextMonthItem } from '../../core/dtos/client/ClientProjectedNextMonthDto';
+import { ClientProjectedNextMonthItem, ClientProjectedNextMonthResult } from '../../core/dtos/client/ClientProjectedNextMonthDto';
 import { AfterViewInit, ChangeDetectionStrategy, ChangeDetectorRef, Component, ElementRef, HostListener, NgZone, OnDestroy, OnInit, ViewChild } from '@angular/core';
 import { CommonModule, CurrencyPipe, Location } from '@angular/common';
 import { FormsModule } from '@angular/forms';
@@ -518,8 +518,10 @@ export class ClientsComponent implements OnInit, AfterViewInit, OnDestroy {
         if (event.domains.some(domain =>
           domain === 'clients' || domain === 'finances' || domain === 'lockers',
         )) {
-          this.invalidateProjection();
-          void this.loadClients();
+          // En segundo plano se conserva lo visible; un cálculo todavía en curso se descarta igual.
+          if (event.background && !this.projectionInFlight) this.projectionLoadedAt = 0;
+          else this.invalidateProjection();
+          void this.loadClients({ silent: event.background });
           this.loadStatistics();
         }
       }),
@@ -529,7 +531,7 @@ export class ClientsComponent implements OnInit, AfterViewInit, OnDestroy {
       this.offlineService.isOnline$.subscribe(() => {
         this.applyProjection();
         void this.ensureProjection();
-        void this.loadClients();
+        void this.loadClients({ silent: true });
       }),
     );
 
@@ -1128,9 +1130,12 @@ export class ClientsComponent implements OnInit, AfterViewInit, OnDestroy {
     return Number.isNaN(date.getTime()) ? null : date;
   }
 
-  async loadClients(): Promise<void> {
+  /** `silent`: relee sin reemplazar la tabla por el esqueleto de carga. */
+  async loadClients({ silent = false }: { silent?: boolean } = {}): Promise<void> {
     const loadSequence = ++this.clientLoadSequence;
-    this.isLoading = true;
+    // Si reemplaza a una carga visible que no terminó, se comporta como ella.
+    const quiet = silent && !this.isLoading;
+    if (!quiet) this.isLoading = true;
     this.cdr.markForCheck();
 
     if (!this.offlineService.isOnline) {
@@ -1224,7 +1229,13 @@ export class ClientsComponent implements OnInit, AfterViewInit, OnDestroy {
     };
 
     try {
-      const result = await firstValueFrom(this.clientService.getTableClients(request));
+      // Con la proyección en pantalla, la lectura silenciosa cambia filas y proyección juntas:
+      // si cualquiera falla queda todo como estaba y nunca se mezclan cifras de distinto momento.
+      const projectionRequest = quiet && this.projectionReady ? ++this.projectionRequestId : null;
+      const [result, projected] = await Promise.all([
+        firstValueFrom(this.clientService.getTableClients(request)),
+        projectionRequest === null ? null : firstValueFrom(this.clientService.getProjectedNextMonth()),
+      ]);
       if (loadSequence !== this.clientLoadSequence) return;
       this.clientes = result.items;
       this.totalClientes = result.totalCount;
@@ -1232,6 +1243,7 @@ export class ClientsComponent implements OnInit, AfterViewInit, OnDestroy {
       this.applyProjection();
       this.isLoading = false;
       this.cdr.markForCheck();
+      if (projected && projectionRequest === this.projectionRequestId) this.storeProjection(projected);
       void this.ensureProjection();
     } catch (err) {
       if (loadSequence !== this.clientLoadSequence) return;
@@ -1391,9 +1403,7 @@ export class ClientsComponent implements OnInit, AfterViewInit, OnDestroy {
     try {
       const result = await firstValueFrom(this.clientService.getProjectedNextMonth());
       if (requestId !== this.projectionRequestId) return;
-      this.projection = new Map(result.items.map(item => [item.clientId, item]));
-      this.projectionTargetMonth = this.parseCachedDate(result.targetMonth);
-      this.projectionLoadedAt = Date.now();
+      this.storeProjection(result);
     } catch (error) {
       if (requestId !== this.projectionRequestId) return;
       console.error('Error al calcular la proyección del mes siguiente:', error);
@@ -1443,6 +1453,12 @@ export class ClientsComponent implements OnInit, AfterViewInit, OnDestroy {
     const value = this.shownAmount(cliente, column);
     if (value === null) return 'text-gray-400';
     switch (column) {
+  private storeProjection(result: ClientProjectedNextMonthResult): void {
+    this.projection = new Map(result.items.map(item => [item.clientId, item]));
+    this.projectionTargetMonth = this.parseCachedDate(result.targetMonth);
+    this.projectionLoadedAt = Date.now();
+  }
+
       case 'interestAmount': return value > 0 ? 'text-red-600' : 'text-gray-400';
       case 'currentRent': return value > 0 ? 'text-blue-700' : 'text-gray-400';
       default: return value >= 0 ? 'text-green-600' : 'text-red-600';

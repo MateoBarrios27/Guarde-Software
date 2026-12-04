@@ -184,6 +184,58 @@ describe('Clients projected next month', () => {
     expect(getProjectedNextMonth).toHaveBeenCalledTimes(2);
   });
 
+  it('refreshes in the background keeping rows and projection on screen', async () => {
+    toggle().click();
+    await settle();
+    const rows = new Subject<{ items: TableClient[]; totalCount: number }>();
+    const calculation = new Subject<ClientProjectedNextMonthResult>();
+    getTableClients.and.returnValue(rows);
+    getProjectedNextMonth.and.returnValue(calculation);
+    const expectNoSkeleton = () => {
+      expect(component.isLoading).toBeFalse();
+      expect(component.projectionLoading).toBeFalse();
+      expect(host().querySelectorAll('.skeleton-pulse').length).toBe(0);
+      expect(cells(1)).toContain('$ -20,00');
+    };
+
+    const rowBalance = () => component.clientes.find(client => client.id === 1)?.balance;
+
+    refresh$.next({ domains: ['clients', 'finances'], sourceRoute: null, emittedAt: Date.now(), background: true });
+    await settle();
+    expectNoSkeleton();
+    expect(getProjectedNextMonth).toHaveBeenCalledTimes(2);
+
+    // New rows are not shown next to the previous projection.
+    rows.next({ items: [tableClient(1, 1.01, -999)], totalCount: 1 });
+    rows.complete();
+    await settle();
+    expectNoSkeleton();
+    expect(rowBalance()).toBe(-100);
+
+    calculation.next({ ...projection(), items: [projected(1, -25)] });
+    calculation.complete();
+    await settle();
+    await settle(); // both reads resolve together a few microtasks later: render once more
+    expect(rowBalance()).toBe(-999);
+    expect(cells(1)).toContain('$ -25,00');
+  });
+
+  it('keeps rows and projection untouched when the background refresh fails', async () => {
+    toggle().click();
+    await settle();
+    getTableClients.and.returnValue(of({ items: [tableClient(1, 1.01, -999)], totalCount: 1 }));
+    getProjectedNextMonth.and.returnValue(throwError(() => new Error('boom')));
+    spyOn(console, 'error');
+
+    refresh$.next({ domains: ['clients'], sourceRoute: null, emittedAt: Date.now(), background: true });
+    await settle();
+
+    expect(component.isLoading).toBeFalse();
+    expect(component.projectionError).toBeFalse();
+    expect(component.clientes.find(client => client.id === 1)?.balance).toBe(-100);
+    expect(cells(1)).toContain('$ -20,00');
+  });
+
   it('keeps a failed calculation visible with a retry, never showing current figures as projected', async () => {
     getProjectedNextMonth.and.returnValue(throwError(() => new Error('boom')));
     spyOn(console, 'error');

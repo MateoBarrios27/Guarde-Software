@@ -23,6 +23,7 @@ export class StatisticsComponent implements OnInit, OnDestroy {
   stats: MonthlyStatisticsDTO = this.emptyStats();
 
   private readonly dataRefreshSubscription = new Subscription();
+  private loadSequence = 0;
 
   constructor(
     private statisticsService: StatisticsService,
@@ -31,8 +32,8 @@ export class StatisticsComponent implements OnInit, OnDestroy {
 
   ngOnInit(): void {
     this.dataRefreshSubscription.add(
-      this.dataRefresh.watch(['clients', 'finances', 'lockers'], 'statistics').subscribe(() => {
-        this.loadStats();
+      this.dataRefresh.watch(['clients', 'finances', 'lockers'], 'statistics').subscribe(event => {
+        this.loadStats(event.background);
       }),
     );
     this.loadStats();
@@ -42,21 +43,28 @@ export class StatisticsComponent implements OnInit, OnDestroy {
     this.dataRefreshSubscription.unsubscribe();
   }
 
-  loadStats(): void {
-    this.isLoading = true;
-    this.hasError = false;
+  loadStats(silent = false): void {
+    // Sólo es silenciosa si ya hay cifras en pantalla.
+    const quiet = silent && !this.isLoading && !this.hasError;
+    const sequence = ++this.loadSequence;
+    if (!quiet) {
+      this.isLoading = true;
+      this.hasError = false;
+    }
 
     const year = this.currentDate.getFullYear();
     const month = this.currentDate.getMonth() + 1;
 
     this.statisticsService.getMonthlyStatistics(year, month).subscribe({
       next: (data) => {
+        if (sequence !== this.loadSequence) return;
         this.stats = data;
         this.isLoading = false;
       },
       error: (error) => {
+        if (sequence !== this.loadSequence) return;
         console.error('Error cargando estadísticas:', error);
-        this.hasError = true;
+        if (!quiet) this.hasError = true;
         this.isLoading = false;
       },
     });

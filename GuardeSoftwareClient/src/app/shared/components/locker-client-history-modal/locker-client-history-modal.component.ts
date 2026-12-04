@@ -38,7 +38,8 @@ export class LockerClientHistoryModalComponent implements OnInit, OnChanges, OnD
   ngOnInit(): void {
     this.scrollStrategy.enable();
     this.refresh = this.dataRefresh.watch(['lockers', 'clients'], 'locker-client-history')
-      .subscribe(() => this.loadHistory());
+      // La actualización automática no vacía el historial abierto.
+      .subscribe(event => { if (!event.background) this.loadHistory(); });
   }
 
   ngOnChanges(changes: SimpleChanges): void {

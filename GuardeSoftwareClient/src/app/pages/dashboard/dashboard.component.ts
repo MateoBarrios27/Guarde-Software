@@ -262,11 +262,11 @@ export class DashboardComponent implements OnInit, OnDestroy {
   LoadPedingRentals(): void{
     this.rentalService.getPendingRentals().subscribe({
       next: (data) => {
-        this.filteredPendingRentals = data;
         this.pendingRentals = data;
       },
       error: (err) => console.error('Error al cargar pendientes:', err)
     });
+        this.filterPendingRentals(); // conserva la búsqueda escrita
   }
 
   LoadPayments(): void{
@@ -278,7 +278,7 @@ export class DashboardComponent implements OnInit, OnDestroy {
         return dateB - dateA; 
       });
       this.payments = sorted;
-      this.filteredPayments = sorted;
+      this.filterPayments();
       },
        error: (err) => console.error('Error al cargar payments:', err)
     });
