@@ -2,7 +2,7 @@ import { Injectable } from '@angular/core';
 import { HttpClient, HttpParams } from '@angular/common/http';
 import { Observable } from 'rxjs';
 import { environment } from '../../../../environments/environments';
-import { CashFlowItem, FinancialAccount, MonthlySummary } from '../../models/cash';
+import { AccountBalanceChangeSource, AccountBalanceHistoryEntry, CashFlowItem, FinancialAccount, MonthlySummary } from '../../models/cash';
 
 @Injectable({
   providedIn: 'root'
@@ -36,9 +36,17 @@ export class CashService {
     return this.http.get<FinancialAccount[]>(`${this.apiUrl}/accounts`, { params });
   }
 
-  updateAccountBalance(id: number, newBalance: number, month: number, year: number): Observable<void> {
+  /** `source` queda en el historial de saldos: edición a mano, vaciado (×), deshacer o rehacer. */
+  updateAccountBalance(id: number, newBalance: number, month: number, year: number, source: AccountBalanceChangeSource = 'edit'): Observable<void> {
     const params = new HttpParams().set('month', month).set('year', year);
-    return this.http.put<void>(`${this.apiUrl}/accounts/${id}`, { balance: newBalance }, { params });
+    return this.http.put<void>(`${this.apiUrl}/accounts/${id}`, { balance: newBalance, source }, { params });
+  }
+
+  /** Historial de saldos: sin `accountName`, los cambios del mes; con él, los de esa cuenta en todos los meses. */
+  getAccountBalanceHistory(month: number, year: number, accountName?: string | null): Observable<AccountBalanceHistoryEntry[]> {
+    let params = new HttpParams().set('month', month).set('year', year);
+    if (accountName) params = params.set('accountName', accountName);
+    return this.http.get<AccountBalanceHistoryEntry[]>(`${this.apiUrl}/accounts/balance-history`, { params });
   }
 
   createAccount(account: FinancialAccount, month: number, year: number): Observable<number> {

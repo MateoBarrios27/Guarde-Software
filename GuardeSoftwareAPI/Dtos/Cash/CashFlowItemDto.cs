@@ -9,6 +9,12 @@ public class CashFlowItemDto {
     public decimal Retiros { get; set; }
     public decimal Extras { get; set; }
     public decimal Iaia { get; set; }
+    // Montos cargados en dólares, por celda. null = la celda está en pesos.
+    // Con valor, el monto en pesos de esa columna es UsdX * cotización del mes (lo recalcula el backend).
+    public decimal? UsdDepo { get; set; }
+    public decimal? UsdCasa { get; set; }
+    public decimal? UsdRetiros { get; set; }
+    public decimal? UsdIaia { get; set; }
     public int DisplayOrder { get; set; }
     public int ReplicationState { get; set; }
     public string? Color { get; set; }

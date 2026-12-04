@@ -606,7 +606,7 @@ tbody.cdk-drop-list-dragging tr:not(.cdk-drag-placeholder) {
     opacity: 1;
   }
 
-  .cash-cell-amount > div > div:last-child:not(.cash-amount-editor) {
+  .cash-cell-amount > div > :last-child:not(.cash-amount-editor) {
     padding-right: 0.25rem;
     font-size: 0.625rem;
   }
@@ -934,7 +934,7 @@ tbody.cdk-drop-list-dragging tr:not(.cdk-drag-placeholder) {
     opacity: 0.75;
   }
 
-  .cash-acc-balance > div > div:not(.group\/amt) {
+  .cash-acc-balance > div > div:not(.group\/amt):not(.cash-balance-line) {
     height: 1rem;
     margin: 0;
     font-size: 0.625rem;
@@ -1512,4 +1512,231 @@ tbody.cdk-drop-list-dragging tr:not(.cdk-drag-placeholder) {
 
 @media (prefers-reduced-motion: reduce) {
   .cash-page :is(input, textarea, button, td, .cash-concept-actions, .cash-acc-actions) { transition: none !important; }
+}
+
+/* Montos en dólares por celda. La moneda va delante del número, como en el saldo
+   de las cuentas: en verde (el color USD de la caja), sin cápsula. El equivalente
+   de abajo es el botón que intercambia la moneda de la celda. */
+.cash-usd-mark,
+.cash-usd-start {
+  position: absolute;
+  top: 0;
+  bottom: 0;
+  display: flex;
+  align-items: center;
+  font-size: 10px;
+  font-weight: 800;
+  letter-spacing: 0.02em;
+  line-height: 1;
+}
+
+.cash-usd-mark {
+  left: 1.5rem;
+  color: #15803d;
+  pointer-events: none;
+  z-index: 1;
+}
+
+.cash-amount-editor--usd > .cash-amount-measure,
+.cash-amount-editor--usd > .cash-amount-input {
+  padding-left: 3.25rem;
+}
+
+/* Acceso para cargar en dólares una celda vacía: aparece al pasar o enfocar. */
+.cash-usd-start {
+  left: 0.375rem;
+  z-index: 2;
+  opacity: 0;
+  pointer-events: none;
+  transition: opacity 0.15s ease;
+}
+
+.cash-amount-editor:is(:hover, :focus-within) > .cash-usd-start {
+  opacity: 1;
+  pointer-events: auto;
+}
+
+.cash-usd-start > button {
+  padding: 2px 3px;
+  border-radius: 0.25rem;
+  color: #94a3b8;
+  font: inherit;
+  letter-spacing: inherit;
+}
+
+.cash-usd-start > button:hover,
+.cash-usd-start > button:focus-visible {
+  color: #15803d;
+  background: #f0fdf4;
+}
+
+.cash-currency-swap {
+  display: block;
+  border-radius: 0.25rem;
+  font-variant-numeric: tabular-nums;
+}
+
+.cash-currency-swap:not(:disabled) {
+  cursor: pointer;
+}
+
+.cash-currency-swap:not(:disabled):hover,
+.cash-currency-swap:not(:disabled):focus-visible {
+  color: #15803d;
+}
+
+.cash-currency-swap:disabled {
+  cursor: default;
+}
+
+@media (min-width: 768px) {
+  .cash-usd-mark { left: 2rem; }
+
+  .cash-amount-editor--usd > .cash-amount-measure,
+  .cash-amount-editor--usd > .cash-amount-input {
+    padding-left: 3.75rem;
+  }
+}
+
+@media (max-width: 767px) {
+  /* En móvil la × sube arriba del campo: la moneda queda al borde izquierdo. */
+  .cash-usd-mark { left: 0.5rem; }
+
+  .cash-cell-amount .cash-amount-editor--usd > .cash-amount-input {
+    padding-left: 2.5rem;
+  }
+}
+
+/* ───────────── Historial de saldos y presencia en los saldos (2026-12-04) ───────────── */
+
+/* Historial de una cuenta: a la izquierda de su saldo, discreto hasta pasar por la fila. */
+/* Misma altura y radio que el input del saldo (se estira con él), así quedan en la misma línea. */
+.cash-account-history-btn {
+  display: inline-flex;
+  width: 2.125rem;
+  min-height: 2.125rem;
+  align-self: stretch;
+  flex: 0 0 auto;
+  align-items: center;
+  justify-content: center;
+  border: 1px solid transparent;
+  border-radius: 0.5rem;
+  color: #94a3b8;
+  opacity: 0.55;
+  transition: opacity 150ms, background-color 150ms, color 150ms;
+}
+
+.cash-account-row:hover .cash-account-history-btn,
+.cash-account-history-btn:focus-visible {
+  opacity: 1;
+}
+
+.cash-account-history-btn:hover {
+  border-color: #bfdbfe;
+  color: #2563eb;
+  background: #eff6ff;
+}
+
+.cash-account-history-btn:focus-visible {
+  outline: 2px solid #93c5fd;
+  outline-offset: 1px;
+}
+
+@media (hover: none) {
+  .cash-account-history-btn {
+    width: 2.5rem;
+    min-height: 2.5rem;
+    opacity: 1;
+  }
+}
+
+/* Otras personas con la Caja del mismo mes abierta (ámbar, como la presencia de Finanzas). */
+.cash-presence-viewers {
+  display: inline-flex;
+  max-width: 16rem;
+  align-items: center;
+  gap: 0.4rem;
+  border: 1px solid rgb(251 191 36 / 0.55);
+  border-radius: 999px;
+  padding: 0.15rem 0.6rem 0.15rem 0.2rem;
+  color: #78350f;
+  background: rgb(255 251 235 / 0.97);
+  font-size: 0.6875rem;
+  font-weight: 700;
+  animation: cash-presence-in 320ms cubic-bezier(0.16, 1, 0.3, 1) both;
+}
+
+.cash-presence-avatar {
+  display: grid;
+  width: 1.35rem;
+  height: 1.35rem;
+  flex: 0 0 auto;
+  place-items: center;
+  border-radius: 999px;
+  color: #ffffff;
+  background: #d97706;
+  font-size: 0.625rem;
+  font-weight: 800;
+}
+
+.cash-presence-text {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+/* Saldo que otra persona tiene en foco: borde ámbar y quién es, debajo del importe. */
+.cash-account-balance-input.is-being-edited {
+  border-color: rgb(245 158 11 / 0.7);
+  background: rgb(255 251 235 / 0.8);
+  box-shadow: 0 0 0 3px rgb(251 191 36 / 0.18);
+}
+
+.cash-balance-editing {
+  display: inline-flex;
+  max-width: 100%;
+  align-items: center;
+  gap: 0.3rem;
+  margin-top: 0.2rem;
+  padding-right: 0.5rem;
+  color: #92400e;
+  font-size: 0.625rem;
+  font-weight: 600;
+  line-height: 1.2;
+  white-space: nowrap;
+  animation: cash-presence-in 320ms cubic-bezier(0.16, 1, 0.3, 1) both;
+}
+
+.cash-balance-editing-dot {
+  width: 0.4rem;
+  height: 0.4rem;
+  flex: 0 0 auto;
+  border-radius: 999px;
+  background: #f59e0b;
+  animation: cash-presence-pulse 1.6s ease-in-out infinite;
+}
+
+.cash-balance-editing-name {
+  overflow: hidden;
+  color: #78350f;
+  font-weight: 800;
+  text-overflow: ellipsis;
+}
+
+@keyframes cash-presence-in {
+  from { opacity: 0; transform: translateY(-3px); }
+  to { opacity: 1; transform: none; }
+}
+
+@keyframes cash-presence-pulse {
+  0%, 100% { box-shadow: 0 0 0 0 rgb(245 158 11 / 0.45); }
+  50% { box-shadow: 0 0 0 4px rgb(245 158 11 / 0); }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .cash-presence-viewers,
+  .cash-balance-editing,
+  .cash-balance-editing-dot {
+    animation: none;
+  }
 }

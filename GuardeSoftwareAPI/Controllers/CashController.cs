@@ -13,11 +13,23 @@ namespace GuardeSoftwareAPI.Controllers
     {
         private readonly ICashService _service;
         private readonly Microsoft.AspNetCore.SignalR.IHubContext<GuardeSoftwareAPI.Hubs.CashHub> _hubContext;
+        private readonly GuardeSoftwareAPI.Hubs.CashUserResolver _userResolver;
 
-        public CashFlowController(ICashService service, Microsoft.AspNetCore.SignalR.IHubContext<GuardeSoftwareAPI.Hubs.CashHub> hubContext)
+        public CashFlowController(
+            ICashService service,
+            Microsoft.AspNetCore.SignalR.IHubContext<GuardeSoftwareAPI.Hubs.CashHub> hubContext,
+            GuardeSoftwareAPI.Hubs.CashUserResolver userResolver)
         {
             _service = service;
             _hubContext = hubContext;
+            _userResolver = userResolver;
+        }
+
+        /// <summary>Quién está haciendo el pedido, para el historial de saldos.</summary>
+        private async Task<BalanceChangeActor> GetActorAsync()
+        {
+            var user = await _userResolver.ResolveAsync(User);
+            return new BalanceChangeActor(user.BusinessUserId, user.DisplayName);
         }
 
         [HttpGet("items")]
@@ -67,15 +79,29 @@ namespace GuardeSoftwareAPI.Controllers
         [HttpPut("accounts/{id}")]
         public async Task<IActionResult> UpdateAccount(int id, [FromBody] UpdateAccountRequest request)
         {
-            await _service.UpdateAccountBalanceAsync(id, request.Balance);
+            await _service.UpdateAccountBalanceAsync(id, request.Balance, await GetActorAsync(), BalanceChangeSources.FromClient(request.Source));
             await NotifyCashUpdateAsync();
             return NoContent();
+        }
+
+        /// <summary>
+        /// Historial de saldos. Sin accountName: los cambios del mes/año. Con accountName: los de esa cuenta en todos
+        /// los meses. Del más nuevo al más viejo, hasta take filas (máx. 500).
+        /// </summary>
+        [HttpGet("accounts/balance-history")]
+        public async Task<IActionResult> GetAccountBalanceHistory([FromQuery] int month, [FromQuery] int year, [FromQuery] string? accountName, [FromQuery] int take = 300)
+        {
+            if (string.IsNullOrWhiteSpace(accountName) && (month < 1 || month > 12 || year < 2000))
+                return BadRequest("Mes o año inválido.");
+
+            var history = await _service.GetAccountBalanceHistoryAsync(month, year, accountName, take);
+            return Ok(history);
         }
 
         [HttpPost("accounts")]
         public async Task<IActionResult> CreateAccount([FromBody] FinancialAccountDto account, [FromQuery] int month, [FromQuery] int year)
         {
-            int id = await _service.CreateAccountAsync(account, month, year);
+            int id = await _service.CreateAccountAsync(account, month, year, await GetActorAsync());
             await NotifyCashUpdateAsync();
             return Ok(id);
         }
@@ -83,7 +109,7 @@ namespace GuardeSoftwareAPI.Controllers
         [HttpDelete("accounts/{id}")]
         public async Task<IActionResult> DeleteAccount(int id)
         {
-            await _service.DeleteAccountAsync(id);
+            await _service.DeleteAccountAsync(id, await GetActorAsync());
             await NotifyCashUpdateAsync();
             return NoContent();
         }

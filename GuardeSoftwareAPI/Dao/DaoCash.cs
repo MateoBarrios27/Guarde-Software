@@ -15,11 +15,36 @@ namespace GuardeSoftwareAPI.Dao
 
         #region 1. Items de Caja (Tabla Manual)
 
+        // Celdas cargadas en dólares (usd_* con valor): su monto en pesos (amount_*) es
+        // usd * cotización del mes. Se recalcula para el mes @Month/@Year y los siguientes,
+        // cada uno con su propia cotización; un mes sin cotización usa la de @Month/@Year.
+        // Es idempotente. Los totales y resúmenes siguen leyendo amount_* en pesos.
+        private const string RecomputeUsdAmountsSql = @"
+                DECLARE @UsdBaseRate DECIMAL(18,2) = ISNULL(NULLIF((SELECT TOP 1 usd_exchange_rate FROM monthly_cash_settings WHERE month = @Month AND year = @Year), 0), 1);
+
+                UPDATE cfi
+                SET amount_depo = CASE WHEN cfi.usd_depo IS NULL THEN cfi.amount_depo ELSE ROUND(cfi.usd_depo * r.rate, 2) END,
+                    amount_casa = CASE WHEN cfi.usd_casa IS NULL THEN cfi.amount_casa ELSE ROUND(cfi.usd_casa * r.rate, 2) END,
+                    amount_retiros = CASE WHEN cfi.usd_retiros IS NULL THEN cfi.amount_retiros ELSE ROUND(cfi.usd_retiros * r.rate, 2) END,
+                    amount_iaia = CASE WHEN cfi.usd_iaia IS NULL THEN cfi.amount_iaia ELSE ROUND(cfi.usd_iaia * r.rate, 2) END
+                FROM cash_flow_items cfi
+                CROSS APPLY (
+                    SELECT ISNULL(NULLIF((SELECT TOP 1 s.usd_exchange_rate FROM monthly_cash_settings s WHERE s.month = cfi.month AND s.year = cfi.year), 0), @UsdBaseRate) AS rate
+                ) r
+                WHERE (cfi.year > @Year OR (cfi.year = @Year AND cfi.month >= @Month))
+                AND (cfi.usd_depo IS NOT NULL OR cfi.usd_casa IS NOT NULL OR cfi.usd_retiros IS NOT NULL OR cfi.usd_iaia IS NOT NULL);";
+
+        private static SqlParameter UsdParameter(string name, decimal? value) =>
+            new SqlParameter(name, SqlDbType.Decimal) { Precision = 18, Scale = 2, Value = (object?)value ?? DBNull.Value };
+
+        private static decimal? ReadNullableDecimal(DataRow row, string column) =>
+            row[column] != DBNull.Value ? Convert.ToDecimal(row[column]) : null;
+
         public async Task<List<CashFlowItemDto>> GetItemsAsync(int month, int year)
         {
             var list = new List<CashFlowItemDto>();
             string query = @"
-                SELECT cfi.item_id, cfi.movement_date, cfi.description, cfi.comment, cfi.comment_updated_at, cfi.amount_depo, cfi.amount_casa, cfi.is_paid, cfi.amount_retiros, cfi.amount_extras, cfi.amount_iaia, cfi.display_order, cfi.replication_state, cfi.color,
+                SELECT cfi.item_id, cfi.movement_date, cfi.description, cfi.comment, cfi.comment_updated_at, cfi.amount_depo, cfi.amount_casa, cfi.is_paid, cfi.amount_retiros, cfi.amount_extras, cfi.amount_iaia, cfi.usd_depo, cfi.usd_casa, cfi.usd_retiros, cfi.usd_iaia, cfi.display_order, cfi.replication_state, cfi.color,
                        ISNULL(adv.advance_count, 0) AS advance_count,
                        ISNULL(adv.total_advances, 0) AS total_advances
                 FROM cash_flow_items cfi
@@ -53,6 +78,10 @@ namespace GuardeSoftwareAPI.Dao
                     Retiros = Convert.ToDecimal(row["amount_retiros"]),
                     Extras = Convert.ToDecimal(row["amount_extras"]),
                     Iaia = Convert.ToDecimal(row["amount_iaia"]),
+                    UsdDepo = ReadNullableDecimal(row, "usd_depo"),
+                    UsdCasa = ReadNullableDecimal(row, "usd_casa"),
+                    UsdRetiros = ReadNullableDecimal(row, "usd_retiros"),
+                    UsdIaia = ReadNullableDecimal(row, "usd_iaia"),
                     DisplayOrder = row["display_order"] != DBNull.Value ? Convert.ToInt32(row["display_order"]) : 0,
                     ReplicationState = row["replication_state"] != DBNull.Value ? Convert.ToInt32(row["replication_state"]) : 0,
                     Color = row["color"] != DBNull.Value ? row["color"].ToString() : null,
@@ -78,9 +107,9 @@ namespace GuardeSoftwareAPI.Dao
                     ELSE
                         SELECT @NewDisplayOrder = ISNULL(MAX(display_order), 0) + 1 FROM cash_flow_items;
 
-                    INSERT INTO cash_flow_items (month, year, movement_date, description, comment, comment_updated_at, amount_depo, amount_casa, amount_iaia, is_paid, amount_retiros, amount_extras, display_order, replication_state, color)
+                    INSERT INTO cash_flow_items (month, year, movement_date, description, comment, comment_updated_at, amount_depo, amount_casa, amount_iaia, is_paid, amount_retiros, amount_extras, display_order, replication_state, color, usd_depo, usd_casa, usd_retiros, usd_iaia)
                     OUTPUT INSERTED.item_id INTO @InsertedId
-                    VALUES (@Month, @Year, @Date, @Desc, @Comment, CASE WHEN @Comment IS NOT NULL THEN GETDATE() ELSE NULL END, @Depo, @Casa, @Iaia, @IsPaid, @Retiros, @Extras, @NewDisplayOrder, @RepState, @color);
+                    VALUES (@Month, @Year, @Date, @Desc, @Comment, CASE WHEN @Comment IS NOT NULL THEN GETDATE() ELSE NULL END, @Depo, @Casa, @Iaia, @IsPaid, @Retiros, @Extras, @NewDisplayOrder, @RepState, @color, @UsdDepo, @UsdCasa, @UsdRetiros, @UsdIaia);
 
                     IF @RepState IN (1, 2)
                     BEGIN
@@ -93,11 +122,15 @@ namespace GuardeSoftwareAPI.Dao
                             amount_casa = CASE WHEN @RepState = 2 THEN @Casa ELSE 0 END,
                             amount_iaia = CASE WHEN @RepState = 2 THEN @Iaia ELSE 0 END,
                             amount_retiros = CASE WHEN @RepState = 2 THEN @Retiros ELSE 0 END,
-                            amount_extras = CASE WHEN @RepState = 2 THEN @Extras ELSE 0 END
+                            amount_extras = CASE WHEN @RepState = 2 THEN @Extras ELSE 0 END,
+                            usd_depo = CASE WHEN @RepState = 2 THEN @UsdDepo ELSE NULL END,
+                            usd_casa = CASE WHEN @RepState = 2 THEN @UsdCasa ELSE NULL END,
+                            usd_retiros = CASE WHEN @RepState = 2 THEN @UsdRetiros ELSE NULL END,
+                            usd_iaia = CASE WHEN @RepState = 2 THEN @UsdIaia ELSE NULL END
                         WHERE description = @Desc
                         AND (year > @Year OR (year = @Year AND month > @Month));
 
-                        INSERT INTO cash_flow_items (month, year, movement_date, description, comment, amount_depo, amount_casa, amount_iaia, is_paid, amount_retiros, amount_extras, display_order, replication_state, color)
+                        INSERT INTO cash_flow_items (month, year, movement_date, description, comment, amount_depo, amount_casa, amount_iaia, is_paid, amount_retiros, amount_extras, display_order, replication_state, color, usd_depo, usd_casa, usd_retiros, usd_iaia)
                         SELECT DISTINCT 
                             month, 
                             year, 
@@ -112,11 +145,17 @@ namespace GuardeSoftwareAPI.Dao
                             CASE WHEN @RepState = 2 THEN @Extras ELSE 0 END, 
                             @NewDisplayOrder, 
                             @RepState,
-                            @color -- ¡ACA ESTABA EL ERROR! Faltaba inyectar el color en el SELECT
+                            @color, -- ¡ACA ESTABA EL ERROR! Faltaba inyectar el color en el SELECT
+                            CASE WHEN @RepState = 2 THEN @UsdDepo ELSE NULL END,
+                            CASE WHEN @RepState = 2 THEN @UsdCasa ELSE NULL END,
+                            CASE WHEN @RepState = 2 THEN @UsdRetiros ELSE NULL END,
+                            CASE WHEN @RepState = 2 THEN @UsdIaia ELSE NULL END
                         FROM cash_flow_items
                         WHERE (year > @Year OR (year = @Year AND month > @Month))
                         AND NOT EXISTS (SELECT 1 FROM cash_flow_items c2 WHERE c2.description = @Desc AND c2.month = cash_flow_items.month AND c2.year = cash_flow_items.year);
                     END
+
+                    " + RecomputeUsdAmountsSql + @"
 
                     SELECT Id FROM @InsertedId;";
             }
@@ -131,7 +170,7 @@ namespace GuardeSoftwareAPI.Dao
                     WHERE item_id = @Id;
 
                     UPDATE cash_flow_items 
-                    SET movement_date = @Date, description = @Desc, comment = @Comment, comment_updated_at = CASE WHEN ISNULL(comment, '') <> ISNULL(@Comment, '') THEN GETDATE() ELSE comment_updated_at END, amount_depo = @Depo, amount_casa = @Casa, amount_iaia = @Iaia, is_paid = @IsPaid, amount_retiros = @Retiros, amount_extras = @Extras, replication_state = @RepState, color = @color
+                    SET movement_date = @Date, description = @Desc, comment = @Comment, comment_updated_at = CASE WHEN ISNULL(comment, '') <> ISNULL(@Comment, '') THEN GETDATE() ELSE comment_updated_at END, amount_depo = @Depo, amount_casa = @Casa, amount_iaia = @Iaia, is_paid = @IsPaid, amount_retiros = @Retiros, amount_extras = @Extras, replication_state = @RepState, color = @color, usd_depo = @UsdDepo, usd_casa = @UsdCasa, usd_retiros = @UsdRetiros, usd_iaia = @UsdIaia
                     WHERE item_id = @Id;
 
                     IF @RepState IN (1, 2)
@@ -146,11 +185,15 @@ namespace GuardeSoftwareAPI.Dao
                             amount_casa = CASE WHEN @RepState = 2 THEN @Casa ELSE 0 END,
                             amount_iaia = CASE WHEN @RepState = 2 THEN @Iaia ELSE 0 END,
                             amount_retiros = CASE WHEN @RepState = 2 THEN @Retiros ELSE 0 END,
-                            amount_extras = CASE WHEN @RepState = 2 THEN @Extras ELSE 0 END
+                            amount_extras = CASE WHEN @RepState = 2 THEN @Extras ELSE 0 END,
+                            usd_depo = CASE WHEN @RepState = 2 THEN @UsdDepo ELSE NULL END,
+                            usd_casa = CASE WHEN @RepState = 2 THEN @UsdCasa ELSE NULL END,
+                            usd_retiros = CASE WHEN @RepState = 2 THEN @UsdRetiros ELSE NULL END,
+                            usd_iaia = CASE WHEN @RepState = 2 THEN @UsdIaia ELSE NULL END
                         WHERE description = @OldDesc
                         AND (year > @Year OR (year = @Year AND month > @Month));
 
-                        INSERT INTO cash_flow_items (month, year, movement_date, description, comment, amount_depo, amount_casa, amount_iaia, is_paid, amount_retiros, amount_extras, display_order, replication_state, color)
+                        INSERT INTO cash_flow_items (month, year, movement_date, description, comment, amount_depo, amount_casa, amount_iaia, is_paid, amount_retiros, amount_extras, display_order, replication_state, color, usd_depo, usd_casa, usd_retiros, usd_iaia)
                         SELECT DISTINCT 
                             month, 
                             year, 
@@ -165,7 +208,11 @@ namespace GuardeSoftwareAPI.Dao
                             CASE WHEN @RepState = 2 THEN @Extras ELSE 0 END, 
                             @CurrentDisplayOrder, 
                             @RepState,
-                            @color -- Faltaba inyectar el color también en la actualización
+                            @color, -- Faltaba inyectar el color también en la actualización
+                            CASE WHEN @RepState = 2 THEN @UsdDepo ELSE NULL END,
+                            CASE WHEN @RepState = 2 THEN @UsdCasa ELSE NULL END,
+                            CASE WHEN @RepState = 2 THEN @UsdRetiros ELSE NULL END,
+                            CASE WHEN @RepState = 2 THEN @UsdIaia ELSE NULL END
                         FROM cash_flow_items
                         WHERE (year > @Year OR (year = @Year AND month > @Month))
                         AND NOT EXISTS (SELECT 1 FROM cash_flow_items c2 WHERE c2.description = @Desc AND c2.month = cash_flow_items.month AND c2.year = cash_flow_items.year);
@@ -176,6 +223,8 @@ namespace GuardeSoftwareAPI.Dao
                         WHERE description = @OldDesc 
                         AND (year > @Year OR (year = @Year AND month > @Month));
                     END
+
+                    " + RecomputeUsdAmountsSql + @"
 
                     SELECT @Id;";
             }
@@ -195,7 +244,11 @@ namespace GuardeSoftwareAPI.Dao
                 new SqlParameter("@Iaia", item.Iaia),
                 new SqlParameter("@RepState", item.ReplicationState) ,
                 new SqlParameter("@color", SqlDbType.VarChar, 10) { Value = (object?)item.Color ?? DBNull.Value },
-                new SqlParameter("@DisplayOrder", item.DisplayOrder)
+                new SqlParameter("@DisplayOrder", item.DisplayOrder),
+                UsdParameter("@UsdDepo", item.UsdDepo),
+                UsdParameter("@UsdCasa", item.UsdCasa),
+                UsdParameter("@UsdRetiros", item.UsdRetiros),
+                UsdParameter("@UsdIaia", item.UsdIaia)
             };
 
 
@@ -294,29 +347,135 @@ namespace GuardeSoftwareAPI.Dao
             return (true, updated != DBNull.Value ? Convert.ToDateTime(updated) : null);
         }
 
-        public async Task UpdateAccountBalanceAsync(int id, decimal balance)
+        /// <summary>
+        /// SQL que agrega una fila al historial de saldos con las variables de la consulta que lo incluye
+        /// (@HistAccountId, @AccName, @AccCurrency, @AccMonth, @AccYear, @Previous, @NewBal) y los parámetros
+        /// @Source, @ActorUserId y @ActorName. Sólo escribe si el saldo cambió y la migración
+        /// Update_Add_FinancialAccountBalanceHistory.sql ya corrió (si no, la cuenta se guarda igual).
+        /// </summary>
+        private const string InsertBalanceHistorySql = @"
+                IF @AccName IS NOT NULL AND @Previous <> @NewBal
+                   AND OBJECT_ID(N'dbo.financial_account_balance_history', N'U') IS NOT NULL
+                BEGIN
+                    INSERT INTO dbo.financial_account_balance_history
+                        (account_id, account_name, currency, month, year, previous_balance, new_balance, change_source, user_id, user_display_name)
+                    VALUES
+                        (@HistAccountId, @AccName, ISNULL(NULLIF(@AccCurrency, ''), 'ARS'), @AccMonth, @AccYear, @Previous, @NewBal, @Source, @ActorUserId, @ActorName);
+                END";
+
+        private static SqlParameter[] ActorParameters(BalanceChangeActor? actor, string source) => new[]
+        {
+            new SqlParameter("@Source", SqlDbType.VarChar, 20) { Value = source },
+            new SqlParameter("@ActorUserId", SqlDbType.Int) { Value = actor?.UserId is int userId ? userId : DBNull.Value },
+            new SqlParameter("@ActorName", SqlDbType.NVarChar, 200) { Value = string.IsNullOrWhiteSpace(actor?.DisplayName) ? DBNull.Value : actor!.DisplayName!.Trim() }
+        };
+
+        /// <summary>
+        /// Cambia el saldo de la cuenta (y lo propaga a los meses siguientes, como siempre) y deja el cambio en el
+        /// historial, todo en una transacción. El saldo anterior se captura en el propio UPDATE (sin bloqueos extra).
+        /// </summary>
+        public async Task UpdateAccountBalanceAsync(int id, decimal balance, BalanceChangeActor? actor = null, string source = BalanceChangeSources.Edit)
         {
             string query = @"
+                SET XACT_ABORT ON;
+                BEGIN TRANSACTION;
+
                 DECLARE @AccMonth INT;
                 DECLARE @AccYear INT;
                 DECLARE @AccName NVARCHAR(255);
+                DECLARE @AccCurrency NVARCHAR(3);
+                DECLARE @Previous DECIMAL(18,2);
+                DECLARE @NewBal DECIMAL(18,2) = @Balance;
+                DECLARE @HistAccountId INT = @Id;
 
-                SELECT @AccMonth = month, @AccYear = year, @AccName = name 
-                FROM financial_accounts WHERE account_id = @Id;
+                SELECT @AccMonth = month, @AccYear = year, @AccName = name, @AccCurrency = currency
+                FROM financial_accounts
+                WHERE account_id = @Id;
 
-                UPDATE financial_accounts SET current_balance = @Balance, last_updated = GETDATE() WHERE account_id = @Id;
+                -- El saldo anterior se toma en el mismo UPDATE: dos ediciones simultáneas no registran el mismo «antes».
+                UPDATE financial_accounts
+                SET @Previous = ISNULL(current_balance, 0), current_balance = @NewBal, last_updated = GETDATE()
+                WHERE account_id = @Id;
 
                 IF (@AccYear > YEAR(GETDATE()) OR (@AccYear = YEAR(GETDATE()) AND @AccMonth >= MONTH(GETDATE())))
                 BEGIN
-                    UPDATE financial_accounts SET current_balance = @Balance, last_updated = GETDATE()
+                    UPDATE financial_accounts SET current_balance = @NewBal, last_updated = GETDATE()
                     WHERE name = @AccName AND (year > @AccYear OR (year = @AccYear AND month > @AccMonth));
-                END";
+                END
+" + InsertBalanceHistorySql + @"
 
-            var parameters = new[] {
-                new SqlParameter("@Balance", balance),
+                COMMIT TRANSACTION;";
+
+            var parameters = new List<SqlParameter> {
+                new SqlParameter("@Balance", SqlDbType.Decimal) { Precision = 18, Scale = 2, Value = balance },
                 new SqlParameter("@Id", id)
             };
-            await _accessDB.ExecuteCommandAsync(query, parameters);
+            parameters.AddRange(ActorParameters(actor, source));
+            await _accessDB.ExecuteCommandAsync(query, parameters.ToArray());
+        }
+
+        /// <summary>
+        /// Historial de saldos, del más nuevo al más viejo. Con accountName trae los cambios de esa cuenta en todos los
+        /// meses (las cuentas se repiten por mes con el mismo nombre); sin él, los del mes/año pedido.
+        /// Devuelve una lista vacía si la migración todavía no corrió.
+        /// </summary>
+        public async Task<List<AccountBalanceHistoryDto>> GetAccountBalanceHistoryAsync(int month, int year, string? accountName, int take)
+        {
+            string query = @"
+                IF OBJECT_ID(N'dbo.financial_account_balance_history', N'U') IS NULL
+                BEGIN
+                    SELECT CAST(NULL AS INT) AS history_id WHERE 1 = 0;
+                    RETURN;
+                END
+
+                SELECT TOP (@Take)
+                       h.history_id, h.account_id, h.account_name, h.currency, h.month, h.year,
+                       h.previous_balance, h.new_balance, h.change_source, h.user_id, h.changed_at,
+                       COALESCE(
+                           NULLIF(LTRIM(RTRIM(CONCAT(u.first_name, ' ', u.last_name))), ''),
+                           u.username,
+                           h.user_display_name) AS user_name
+                FROM dbo.financial_account_balance_history h
+                LEFT JOIN users u ON u.user_id = h.user_id
+                WHERE (@AccountName IS NULL AND h.month = @Month AND h.year = @Year)
+                   OR (@AccountName IS NOT NULL AND (
+                           h.account_name = @AccountName
+                           -- Si la cuenta se renombró, sus cambios anteriores quedaron con el nombre viejo: se reconocen por la fila.
+                           OR h.account_id IN (SELECT fa.account_id FROM financial_accounts fa WHERE fa.name = @AccountName)))
+                ORDER BY h.changed_at DESC, h.history_id DESC;";
+
+            var parameters = new[] {
+                new SqlParameter("@Take", SqlDbType.Int) { Value = take },
+                new SqlParameter("@Month", month),
+                new SqlParameter("@Year", year),
+                new SqlParameter("@AccountName", SqlDbType.NVarChar, 100) { Value = string.IsNullOrWhiteSpace(accountName) ? DBNull.Value : accountName.Trim() }
+            };
+
+            var dt = await _accessDB.GetTableAsync("AccountBalanceHistory", query, parameters);
+            var list = new List<AccountBalanceHistoryDto>();
+            if (!dt.Columns.Contains("account_id")) return list;
+
+            foreach (DataRow row in dt.Rows)
+            {
+                list.Add(new AccountBalanceHistoryDto
+                {
+                    Id = Convert.ToInt32(row["history_id"]),
+                    AccountId = Convert.ToInt32(row["account_id"]),
+                    AccountName = row["account_name"].ToString() ?? string.Empty,
+                    Currency = row["currency"].ToString() ?? "ARS",
+                    Month = Convert.ToInt32(row["month"]),
+                    Year = Convert.ToInt32(row["year"]),
+                    PreviousBalance = Convert.ToDecimal(row["previous_balance"]),
+                    NewBalance = Convert.ToDecimal(row["new_balance"]),
+                    Source = row["change_source"].ToString() ?? BalanceChangeSources.Edit,
+                    UserId = row["user_id"] != DBNull.Value ? Convert.ToInt32(row["user_id"]) : null,
+                    UserName = row["user_name"] != DBNull.Value && !string.IsNullOrWhiteSpace(row["user_name"].ToString())
+                        ? row["user_name"].ToString()!
+                        : "Sin usuario",
+                    ChangedAt = DateTime.SpecifyKind(Convert.ToDateTime(row["changed_at"]), DateTimeKind.Utc)
+                });
+            }
+            return list;
         }
 
         #endregion
@@ -469,7 +628,8 @@ namespace GuardeSoftwareAPI.Dao
                 INSERT INTO cash_flow_items (
                     month, year, movement_date, description, comment, 
                     amount_depo, amount_casa, amount_iaia, is_paid, amount_retiros, amount_extras, 
-                    display_order, replication_state, color
+                    display_order, replication_state, color,
+                    usd_depo, usd_casa, usd_retiros, usd_iaia
                 )
                 SELECT 
                     @CurrentMonth, @CurrentYear, 
@@ -494,7 +654,11 @@ namespace GuardeSoftwareAPI.Dao
                     
                     display_order,
                     replication_state,
-                    color -- Hereda el color del mes pasado
+                    color, -- Hereda el color del mes pasado
+                    CASE WHEN replication_state = 2 THEN usd_depo ELSE NULL END,
+                    CASE WHEN replication_state = 2 THEN usd_casa ELSE NULL END,
+                    CASE WHEN replication_state = 2 THEN usd_retiros ELSE NULL END,
+                    CASE WHEN replication_state = 2 THEN usd_iaia ELSE NULL END
                 FROM cash_flow_items
                 WHERE month = @PrevMonth AND year = @PrevYear
                 AND replication_state IN (1, 2)
@@ -552,11 +716,20 @@ namespace GuardeSoftwareAPI.Dao
             await _accessDB.ExecuteCommandAsync(queryItems, parametersItems);
             await _accessDB.ExecuteCommandAsync(queryAccounts, parametersAccounts);
             await _accessDB.ExecuteCommandAsync(querySettings, parametersSettings);
+
+            // Las celdas en dólares copiadas toman los pesos con la cotización del mes nuevo.
+            await _accessDB.ExecuteCommandAsync(RecomputeUsdAmountsSql, new[] {
+                new SqlParameter("@Month", currentMonth),
+                new SqlParameter("@Year", currentYear)
+            });
         }
 
-        public async Task<int> CreateAccountAsync(FinancialAccountDto account, int month, int year)
+        public async Task<int> CreateAccountAsync(FinancialAccountDto account, int month, int year, BalanceChangeActor? actor = null)
         {
             string query = @"
+                SET XACT_ABORT ON;
+                BEGIN TRANSACTION;
+
                 DECLARE @NewOrder INT;
                 SELECT @NewOrder = ISNULL(MAX(display_order), 0) + 1 FROM financial_accounts WHERE month = @Month AND year = @Year;
 
@@ -564,6 +737,16 @@ namespace GuardeSoftwareAPI.Dao
                 VALUES (@Name, @Type, @Balance, @Currency, @NewOrder, @Month, @Year, @Color, @Comment, CASE WHEN @Comment IS NULL THEN NULL ELSE GETDATE() END);
 
                 DECLARE @InsertedId INT = SCOPE_IDENTITY();
+
+                -- Historial: una cuenta que nace con saldo cuenta como cambio desde 0.
+                DECLARE @HistAccountId INT = @InsertedId;
+                DECLARE @AccName NVARCHAR(255) = @Name;
+                DECLARE @AccCurrency NVARCHAR(3) = @Currency;
+                DECLARE @AccMonth INT = @Month;
+                DECLARE @AccYear INT = @Year;
+                DECLARE @Previous DECIMAL(18,2) = 0;
+                DECLARE @NewBal DECIMAL(18,2) = @Balance;
+" + InsertBalanceHistorySql + @"
 
                 IF (@Year > YEAR(GETDATE()) OR (@Year = YEAR(GETDATE()) AND @Month >= MONTH(GETDATE())))
                 BEGIN
@@ -577,6 +760,8 @@ namespace GuardeSoftwareAPI.Dao
                     );
                 END
 
+                COMMIT TRANSACTION;
+
                 SELECT @InsertedId;";
 
             var parameters = new[] {
@@ -589,31 +774,47 @@ namespace GuardeSoftwareAPI.Dao
                 new SqlParameter("@Comment", SqlDbType.NVarChar, -1) { Value = string.IsNullOrWhiteSpace(account.Comment) ? DBNull.Value : account.Comment.Trim() },
                 new SqlParameter("@Month", month),
                 new SqlParameter("@Year", year)
-            };
+            }.Concat(ActorParameters(actor, BalanceChangeSources.Create)).ToArray();
 
             var result = await _accessDB.ExecuteScalarAsync(query, parameters);
             return result != DBNull.Value && result != null ? Convert.ToInt32(result) : 0;
         }
 
-        public async Task DeleteAccountAsync(int id)
+        public async Task DeleteAccountAsync(int id, BalanceChangeActor? actor = null)
         {
             string query = @"
+                SET XACT_ABORT ON;
+                BEGIN TRANSACTION;
+
                 DECLARE @AccMonth INT;
                 DECLARE @AccYear INT;
                 DECLARE @AccName NVARCHAR(255);
 
-                SELECT @AccMonth = month, @AccYear = year, @AccName = name 
+                DECLARE @AccCurrency NVARCHAR(3);
+                DECLARE @Previous DECIMAL(18,2);
+                DECLARE @NewBal DECIMAL(18,2) = 0;
+                DECLARE @HistAccountId INT = @Id;
+
+                SELECT @AccMonth = month, @AccYear = year, @AccName = name, @AccCurrency = currency,
+                       @Previous = ISNULL(current_balance, 0)
                 FROM financial_accounts WHERE account_id = @Id;
 
                 DELETE FROM financial_accounts WHERE account_id = @Id;
+
+                -- Historial: borrar una cuenta con saldo lo lleva a 0.
+" + InsertBalanceHistorySql + @"
 
                 IF (@AccYear > YEAR(GETDATE()) OR (@AccYear = YEAR(GETDATE()) AND @AccMonth >= MONTH(GETDATE())))
                 BEGIN
                     DELETE FROM financial_accounts 
                     WHERE name = @AccName AND (year > @AccYear OR (year = @AccYear AND month > @AccMonth));
-                END";
+                END
+
+                COMMIT TRANSACTION;";
             
-            await _accessDB.ExecuteCommandAsync(query, new[] { new SqlParameter("@Id", id) });
+            var parameters = new[] { new SqlParameter("@Id", id) }
+                .Concat(ActorParameters(actor, BalanceChangeSources.Delete)).ToArray();
+            await _accessDB.ExecuteCommandAsync(query, parameters);
         }
 
         public async Task<decimal> GetCalculatedIvaAsync(int month, int year)
@@ -762,7 +963,9 @@ namespace GuardeSoftwareAPI.Dao
                     UPDATE monthly_cash_settings 
                     SET usd_exchange_rate = @Rate 
                     WHERE (year > @Year OR (year = @Year AND month > @Month));
-                END";
+                END
+
+                " + RecomputeUsdAmountsSql;
             
             var parameters = new[] {
                 new SqlParameter("@Rate", rate),

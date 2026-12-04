@@ -189,6 +189,8 @@ builder.Services.AddScoped<IClientMonthBalanceService, ClientMonthBalanceService
 builder.Services.AddScoped<IPaymentStateService, PaymentStateService>();
 builder.Services.AddScoped<INotificationService, NotificationService>();
 builder.Services.AddSingleton<PaymentPresenceRegistry>();
+builder.Services.AddSingleton<CashPresenceRegistry>();
+builder.Services.AddScoped<CashUserResolver>();
 
 // Chat en vivo de la web: horario laboral, bandeja de la administración y widget público.
 builder.Services.AddSingleton(TimeProvider.System);

@@ -1,6 +1,9 @@
 <div [class.cash-note-open]="activeCommentItem || activeCommentAccount" class="cash-page flex flex-col mb-3 min-h-screen bg-[#f4f7f9] font-inter relative pt-6 px-2 md:px-6">
 
   <app-cash-receivables *ngIf="showReceivablesModal" (closed)="showReceivablesModal = false"></app-cash-receivables>
+  <app-cash-balance-history *ngIf="balanceHistoryAccount"
+                            [account]="balanceHistoryAccount"
+                            (closed)="closeBalanceHistory()"></app-cash-balance-history>
   <div #topAnchor class="absolute left-0 top-0 w-full h-[600px] -z-10 opacity-0 pointer-events-none"></div>
 
   <div class="cash-page-header flex flex-col mb-6 xl:flex-row xl:items-center justify-between gap-4 bg-white p-4 md:p-5 rounded-2xl shadow-[0_2px_10px_-3px_rgba(6,81,237,0.03)] border border-gray-200/60">
@@ -162,7 +165,14 @@
     <div #saldosContainer class="cash-accounts-panel lg:col-span-3 bg-white rounded-2xl shadow-[0_2px_10px_-3px_rgba(6,81,237,0.03)] border border-gray-200/60 p-0 flex flex-col h-full overflow-hidden">
       
       <div class="flex flex-col sm:flex-row justify-between items-start sm:items-center border-b border-gray-100 p-5 md:p-6 gap-3">
-        <h3 class="font-extrabold text-[#172033] text-lg tracking-tight">Saldos Disponibles</h3>
+        <div class="cash-accounts-title flex items-center gap-2.5 flex-wrap">
+          <h3 class="font-extrabold text-[#172033] text-lg tracking-tight">Saldos Disponibles</h3>
+          <span *ngIf="cashViewers.length > 0" class="cash-presence-viewers" role="status" aria-live="polite"
+                [title]="cashViewersTitle">
+            <span class="cash-presence-avatar" aria-hidden="true">{{ cashViewers[0].displayName.charAt(0) }}</span>
+            <span class="cash-presence-text">{{ cashViewers[0].displayName }}<span *ngIf="cashViewers.length > 1"> +{{ cashViewers.length - 1 }}</span> también en Caja</span>
+          </span>
+        </div>
         <div class="flex items-center gap-2 bg-gray-50 px-3 py-1.5 rounded-lg border border-gray-100 w-full sm:w-auto justify-between sm:justify-start">
           <span class="text-[10px] uppercase tracking-wider font-semibold text-gray-500">Cotización U$D:</span>
           <div class="relative flex items-center">
@@ -303,13 +313,29 @@
 
                 <td class="cash-acc-balance py-2 px-2 align-middle text-right w-44 min-w-[250px]">
                   <div class="flex flex-col items-end w-full relative">
+                    <div class="cash-balance-line relative w-full flex items-center justify-end gap-1">
+                    <button type="button" (click)="openBalanceHistory(account); $event.stopPropagation()"
+                            [attr.aria-label]="'Ver el historial de saldo de ' + account.name"
+                            title="Historial de saldo" class="cash-account-history-btn">
+                      <app-icon name="clock-clockwise" class="w-[15px] h-[15px] block"></app-icon>
+                    </button>
                     <div class="relative w-full flex items-center justify-end group/amt">
                       <button *ngIf="account.balance != 0" (click)="clearAccountBalance(account); $event.stopPropagation()" type="button" aria-label="Borrar saldo de la cuenta" title="Borrar saldo" class="cash-clear-amount absolute left-1.5 top-1/2 -translate-y-1/2 text-gray-400 hover:text-red-500 opacity-0 group-hover/amt:opacity-100 transition-opacity z-20 p-1 rounded-md border border-gray-100"><app-icon name="x" class="h-3.5 w-3.5 block"></app-icon></button>
                       <span class="absolute left-8 text-xs font-bold text-gray-400 pointer-events-none">{{ account.currency === 'USD' ? 'U$D' : '$' }}</span>
-                      <input type="text" (click)="$event.stopPropagation()" (focus)="captureAccount(account)" [(ngModel)]="account.balance" (blur)="checkAccountChange(account); onAccountChange(account)" (keydown.enter)="blurInput($event)" appCurrencyFormat aria-label="Saldo de la cuenta" class="cash-account-balance-input w-full pl-12 pr-2 py-1.5 text-sm font-extrabold tabular-nums text-right bg-transparent border border-transparent hover:border-gray-200 hover:bg-gray-50 focus:bg-white focus:ring-1 focus:ring-blue-300 rounded-lg transition-colors text-gray-900">
+                      <input type="text" (click)="$event.stopPropagation()" (focus)="captureAccount(account); onAccountBalanceFocus(account)" [(ngModel)]="account.balance" (blur)="onAccountBalanceBlur(account); checkAccountChange(account); onAccountChange(account)" (keydown.enter)="blurInput($event)" appCurrencyFormat aria-label="Saldo de la cuenta" [attr.aria-describedby]="editorsOf(account).length ? 'acc-editing-' + account.id : null" [class.is-being-edited]="editorsOf(account).length > 0" class="cash-account-balance-input w-full pl-12 pr-2 py-1.5 text-sm font-extrabold tabular-nums text-right bg-transparent border border-transparent hover:border-gray-200 hover:bg-gray-50 focus:bg-white focus:ring-1 focus:ring-blue-300 rounded-lg transition-colors text-gray-900">
                     </div>
+                    </div>
+                    <!-- Presencia: otra persona tiene este saldo en foco (como «También viendo este pago» en Finanzas). -->
+                    <div *ngIf="editorsOf(account).length > 0; else accountEquivalent" [id]="'acc-editing-' + account.id"
+                         class="cash-balance-editing" role="status" aria-live="polite">
+                      <span class="cash-balance-editing-dot" aria-hidden="true"></span>
+                      <span class="cash-balance-editing-name">{{ editorsOf(account)[0].displayName }}<span *ngIf="editorsOf(account).length > 1"> +{{ editorsOf(account).length - 1 }}</span></span>
+                      <span class="cash-balance-editing-verb">está editando</span>
+                    </div>
+                    <ng-template #accountEquivalent>
                     <div *ngIf="account.currency === 'USD'" class="text-[9px] text-gray-400 font-medium text-right pr-2 mt-0.5 whitespace-nowrap">≈ $ {{ (account.balance * usdExchangeRate) | number:'1.2-2' }}</div>
                     <div *ngIf="account.currency !== 'USD'" class="text-[9px] text-gray-400 font-medium text-right pr-2 mt-0.5 whitespace-nowrap">≈ U$D {{ (account.balance / (usdExchangeRate || 1)) | number:'1.2-2' }}</div>
+                    </ng-template>
                   </div>
                 </td>
 
@@ -923,69 +949,85 @@
 
             <td data-label="Depo" class="cash-cell-amount px-0 py-1.5 bg-[#f8fafc]/30 cash-amount-cell">
               <div class="w-full flex flex-col items-end relative">
-                <div class="cash-amount-editor relative group/amt">
-                  <span aria-hidden="true" class="cash-amount-measure text-sm font-extrabold tabular-nums">{{ item.depo !== null && item.depo !== undefined ? (item.depo | number:'1.2-2') : '' }}</span>
+                <div class="cash-amount-editor relative group/amt" [class.cash-amount-editor--usd]="isUsdAmount(item, 'depo')">
+                  <span aria-hidden="true" class="cash-amount-measure text-sm font-extrabold tabular-nums">{{ amountValue(item, 'depo') !== null && amountValue(item, 'depo') !== undefined ? (amountValue(item, 'depo') | number:'1.2-2') : '' }}</span>
                   <button *ngIf="item.depo && !isHistoricalView" (click)="clearItemField(item, 'depo'); $event.stopPropagation()" type="button" aria-label="Borrar importe de Depo" title="Borrar importe"
                           class="cash-clear-amount absolute left-0.5 top-1/2 -translate-y-1/2 opacity-75 group-hover/amt:opacity-100 p-0.5 text-gray-400 hover:text-red-500 transition-opacity z-20 bg-white/90 rounded-md border border-gray-100 shadow-sm">
                     <app-icon name="x" class="h-3 w-3"></app-icon>
                   </button> 
-                  <input type="text" appCurrencyFormat 
-                        (focus)="captureItem(item)" [(ngModel)]="item.depo" [disabled]="isHistoricalView"
+                  <input #depoAmountInput type="text" appCurrencyFormat 
+                        (focus)="captureItem(item)" [ngModel]="amountValue(item, 'depo')" (ngModelChange)="setAmountValue(item, 'depo', $event)" [disabled]="isHistoricalView"
                         (blur)="checkItemChange(item)" (change)="onItemChange(item)" (keydown.enter)="blurInput($event)" 
                         class="cash-amount-input w-full pl-6 pr-2 py-1.5 bg-transparent border border-transparent text-right text-sm text-[#2563EB] font-extrabold tabular-nums focus:bg-white focus:ring-1 focus:ring-blue-300 hover:bg-white hover:border-gray-200 rounded-lg transition-all">
+                  <span *ngIf="isUsdAmount(item, 'depo')" class="cash-usd-mark" aria-hidden="true">U$D</span>
+                  <span *ngIf="!item.depo && !isUsdAmount(item, 'depo') && canToggleCurrency(item)" class="cash-usd-start"><button type="button" (mousedown)="$event.preventDefault()" (click)="toggleAmountCurrency(item, 'depo', depoAmountInput); $event.stopPropagation()" aria-label="Cargar Depo en dólares" title="Cargar en dólares">U$D</button></span>
                 </div>
-                <div *ngIf="item.depo" class="text-[9px] text-gray-400 font-medium text-right pr-2 mt-0.5 whitespace-nowrap">≈ U$D {{ (item.depo / (usdExchangeRate || 1)) | number:'1.2-2' }}</div>
+                <button *ngIf="item.depo || isUsdAmount(item, 'depo')" type="button" (click)="toggleAmountCurrency(item, 'depo'); $event.stopPropagation()" [disabled]="!canToggleCurrency(item)"
+                        [attr.aria-label]="isUsdAmount(item, 'depo') ? 'Pasar Depo a pesos' : 'Pasar Depo a dólares'" [title]="canToggleCurrency(item) ? (isUsdAmount(item, 'depo') ? 'Pasar a pesos' : 'Pasar a dólares') : ''"
+                        class="cash-currency-swap text-[9px] text-gray-400 font-medium text-right pr-2 mt-0.5 whitespace-nowrap">{{ isUsdAmount(item, 'depo') ? '≈ $ ' + (item.depo | number:'1.2-2') : '≈ U$D ' + ((item.depo / (usdExchangeRate || 1)) | number:'1.2-2') }}</button>
               </div>
             </td>
 
             <td data-label="Casa" class="cash-cell-amount px-0 py-1.5 bg-[#fff7ed]/30 cash-amount-cell">
               <div class="w-full flex flex-col items-end relative">
-                <div class="cash-amount-editor relative group/amt">
-                  <span aria-hidden="true" class="cash-amount-measure text-sm font-extrabold tabular-nums">{{ item.casa !== null && item.casa !== undefined ? (item.casa | number:'1.2-2') : '' }}</span>
+                <div class="cash-amount-editor relative group/amt" [class.cash-amount-editor--usd]="isUsdAmount(item, 'casa')">
+                  <span aria-hidden="true" class="cash-amount-measure text-sm font-extrabold tabular-nums">{{ amountValue(item, 'casa') !== null && amountValue(item, 'casa') !== undefined ? (amountValue(item, 'casa') | number:'1.2-2') : '' }}</span>
                   <button *ngIf="item.casa && !isHistoricalView" (click)="clearItemField(item, 'casa'); $event.stopPropagation()" type="button" aria-label="Borrar importe de Casa" title="Borrar importe"
                           class="cash-clear-amount absolute left-0.5 top-1/2 -translate-y-1/2 opacity-75 group-hover/amt:opacity-100 p-0.5 text-gray-400 hover:text-red-500 transition-opacity z-20 bg-white/90 rounded-md border border-gray-100 shadow-sm">
                     <app-icon name="x" class="h-3 w-3"></app-icon>
                   </button>
-                  <input type="text" appCurrencyFormat 
-                        (focus)="captureItem(item)" [(ngModel)]="item.casa" [disabled]="isHistoricalView"
+                  <input #casaAmountInput type="text" appCurrencyFormat 
+                        (focus)="captureItem(item)" [ngModel]="amountValue(item, 'casa')" (ngModelChange)="setAmountValue(item, 'casa', $event)" [disabled]="isHistoricalView"
                         (blur)="checkItemChange(item)" (change)="onItemChange(item)" (keydown.enter)="blurInput($event)"
                         class="cash-amount-input w-full pl-6 pr-2 py-1.5 bg-transparent border border-transparent text-right text-sm text-[#C2410C] font-extrabold tabular-nums focus:bg-white focus:ring-1 focus:ring-orange-300 hover:bg-white hover:border-gray-200 rounded-lg transition-all">
+                  <span *ngIf="isUsdAmount(item, 'casa')" class="cash-usd-mark" aria-hidden="true">U$D</span>
+                  <span *ngIf="!item.casa && !isUsdAmount(item, 'casa') && canToggleCurrency(item)" class="cash-usd-start"><button type="button" (mousedown)="$event.preventDefault()" (click)="toggleAmountCurrency(item, 'casa', casaAmountInput); $event.stopPropagation()" aria-label="Cargar Casa en dólares" title="Cargar en dólares">U$D</button></span>
                 </div>
-                <div *ngIf="item.casa" class="text-[9px] text-gray-400 font-medium text-right pr-2 mt-0.5 whitespace-nowrap">≈ U$D {{ (item.casa / (usdExchangeRate || 1)) | number:'1.2-2' }}</div>
+                <button *ngIf="item.casa || isUsdAmount(item, 'casa')" type="button" (click)="toggleAmountCurrency(item, 'casa'); $event.stopPropagation()" [disabled]="!canToggleCurrency(item)"
+                        [attr.aria-label]="isUsdAmount(item, 'casa') ? 'Pasar Casa a pesos' : 'Pasar Casa a dólares'" [title]="canToggleCurrency(item) ? (isUsdAmount(item, 'casa') ? 'Pasar a pesos' : 'Pasar a dólares') : ''"
+                        class="cash-currency-swap text-[9px] text-gray-400 font-medium text-right pr-2 mt-0.5 whitespace-nowrap">{{ isUsdAmount(item, 'casa') ? '≈ $ ' + (item.casa | number:'1.2-2') : '≈ U$D ' + ((item.casa / (usdExchangeRate || 1)) | number:'1.2-2') }}</button>
               </div>
             </td>
 
             <td data-label="Retiros" class="cash-cell-amount px-0 py-1.5 cash-amount-cell">
               <div class="w-full flex flex-col items-end relative">
-                <div class="cash-amount-editor relative group/amt">
-                  <span aria-hidden="true" class="cash-amount-measure text-sm font-bold tabular-nums">{{ item.retiros !== null && item.retiros !== undefined ? (item.retiros | number:'1.2-2') : '' }}</span>
+                <div class="cash-amount-editor relative group/amt" [class.cash-amount-editor--usd]="isUsdAmount(item, 'retiros')">
+                  <span aria-hidden="true" class="cash-amount-measure text-sm font-bold tabular-nums">{{ amountValue(item, 'retiros') !== null && amountValue(item, 'retiros') !== undefined ? (amountValue(item, 'retiros') | number:'1.2-2') : '' }}</span>
                   <button *ngIf="item.retiros && !isHistoricalView" (click)="clearItemField(item, 'retiros'); $event.stopPropagation()" type="button" aria-label="Borrar importe de Retiros" title="Borrar importe"
                           class="cash-clear-amount absolute left-0.5 top-1/2 -translate-y-1/2 opacity-75 group-hover/amt:opacity-100 p-0.5 text-gray-400 hover:text-red-500 transition-opacity z-20 bg-gray-50/80 rounded-md border border-gray-100 shadow-sm">
                     <app-icon name="x" class="h-3 w-3"></app-icon>
                   </button>
-                  <input type="text" appCurrencyFormat 
-                        (focus)="captureItem(item)" [(ngModel)]="item.retiros" [disabled]="isHistoricalView"
+                  <input #retirosAmountInput type="text" appCurrencyFormat 
+                        (focus)="captureItem(item)" [ngModel]="amountValue(item, 'retiros')" (ngModelChange)="setAmountValue(item, 'retiros', $event)" [disabled]="isHistoricalView"
                         (blur)="checkItemChange(item)" (change)="onItemChange(item)" (keydown.enter)="blurInput($event)"
                         class="cash-amount-input w-full pl-6 pr-2 py-1.5 bg-transparent border border-transparent text-right text-sm text-slate-600 font-bold tabular-nums focus:bg-white focus:ring-1 focus:ring-slate-300 hover:bg-gray-50 hover:border-gray-200 rounded-lg transition-all">
+                  <span *ngIf="isUsdAmount(item, 'retiros')" class="cash-usd-mark" aria-hidden="true">U$D</span>
+                  <span *ngIf="!item.retiros && !isUsdAmount(item, 'retiros') && canToggleCurrency(item)" class="cash-usd-start"><button type="button" (mousedown)="$event.preventDefault()" (click)="toggleAmountCurrency(item, 'retiros', retirosAmountInput); $event.stopPropagation()" aria-label="Cargar Retiros en dólares" title="Cargar en dólares">U$D</button></span>
                 </div>
-                <div *ngIf="item.retiros" class="text-[9px] text-gray-400 font-medium text-right pr-2 mt-0.5 whitespace-nowrap">≈ U$D {{ (item.retiros / (usdExchangeRate || 1)) | number:'1.2-2' }}</div>
+                <button *ngIf="item.retiros || isUsdAmount(item, 'retiros')" type="button" (click)="toggleAmountCurrency(item, 'retiros'); $event.stopPropagation()" [disabled]="!canToggleCurrency(item)"
+                        [attr.aria-label]="isUsdAmount(item, 'retiros') ? 'Pasar Retiros a pesos' : 'Pasar Retiros a dólares'" [title]="canToggleCurrency(item) ? (isUsdAmount(item, 'retiros') ? 'Pasar a pesos' : 'Pasar a dólares') : ''"
+                        class="cash-currency-swap text-[9px] text-gray-400 font-medium text-right pr-2 mt-0.5 whitespace-nowrap">{{ isUsdAmount(item, 'retiros') ? '≈ $ ' + (item.retiros | number:'1.2-2') : '≈ U$D ' + ((item.retiros / (usdExchangeRate || 1)) | number:'1.2-2') }}</button>
               </div>
             </td>
 
             <td data-label="Iaia" class="cash-cell-amount px-0 py-1.5 bg-[#f0fdf4]/30 cash-amount-cell">
               <div class="w-full flex flex-col items-end relative">
-                <div class="cash-amount-editor relative group/amt">
-                  <span aria-hidden="true" class="cash-amount-measure text-sm font-extrabold tabular-nums">{{ item.iaia !== null && item.iaia !== undefined ? (item.iaia | number:'1.2-2') : '' }}</span>
+                <div class="cash-amount-editor relative group/amt" [class.cash-amount-editor--usd]="isUsdAmount(item, 'iaia')">
+                  <span aria-hidden="true" class="cash-amount-measure text-sm font-extrabold tabular-nums">{{ amountValue(item, 'iaia') !== null && amountValue(item, 'iaia') !== undefined ? (amountValue(item, 'iaia') | number:'1.2-2') : '' }}</span>
                   <button *ngIf="item.iaia && !isHistoricalView" (click)="clearItemField(item, 'iaia'); $event.stopPropagation()" type="button" aria-label="Borrar importe de Iaia" title="Borrar importe"
                           class="cash-clear-amount absolute left-0.5 top-1/2 -translate-y-1/2 opacity-75 group-hover/amt:opacity-100 p-0.5 text-gray-400 hover:text-red-500 transition-opacity z-20 bg-white/90 rounded-md border border-gray-100 shadow-sm">
                     <app-icon name="x" class="h-3 w-3"></app-icon>
                   </button>
-                  <input type="text" appCurrencyFormat 
-                        (focus)="captureItem(item)" [(ngModel)]="item.iaia" [disabled]="isHistoricalView"
+                  <input #iaiaAmountInput type="text" appCurrencyFormat 
+                        (focus)="captureItem(item)" [ngModel]="amountValue(item, 'iaia')" (ngModelChange)="setAmountValue(item, 'iaia', $event)" [disabled]="isHistoricalView"
                         (blur)="checkItemChange(item)" (change)="onItemChange(item)" (keydown.enter)="blurInput($event)"
                         class="cash-amount-input w-full pl-6 pr-2 py-1.5 bg-transparent border border-transparent text-right text-sm text-[#15803D] font-extrabold tabular-nums focus:bg-white focus:ring-1 focus:ring-green-300 hover:bg-white hover:border-gray-200 rounded-lg transition-all">
+                  <span *ngIf="isUsdAmount(item, 'iaia')" class="cash-usd-mark" aria-hidden="true">U$D</span>
+                  <span *ngIf="!item.iaia && !isUsdAmount(item, 'iaia') && canToggleCurrency(item)" class="cash-usd-start"><button type="button" (mousedown)="$event.preventDefault()" (click)="toggleAmountCurrency(item, 'iaia', iaiaAmountInput); $event.stopPropagation()" aria-label="Cargar Iaia en dólares" title="Cargar en dólares">U$D</button></span>
                 </div>
-                <div *ngIf="item.iaia" class="text-[9px] text-gray-400 font-medium text-right pr-2 mt-0.5 whitespace-nowrap">≈ U$D {{ (item.iaia / (usdExchangeRate || 1)) | number:'1.2-2' }}</div>
+                <button *ngIf="item.iaia || isUsdAmount(item, 'iaia')" type="button" (click)="toggleAmountCurrency(item, 'iaia'); $event.stopPropagation()" [disabled]="!canToggleCurrency(item)"
+                        [attr.aria-label]="isUsdAmount(item, 'iaia') ? 'Pasar Iaia a pesos' : 'Pasar Iaia a dólares'" [title]="canToggleCurrency(item) ? (isUsdAmount(item, 'iaia') ? 'Pasar a pesos' : 'Pasar a dólares') : ''"
+                        class="cash-currency-swap text-[9px] text-gray-400 font-medium text-right pr-2 mt-0.5 whitespace-nowrap">{{ isUsdAmount(item, 'iaia') ? '≈ $ ' + (item.iaia | number:'1.2-2') : '≈ U$D ' + ((item.iaia / (usdExchangeRate || 1)) | number:'1.2-2') }}</button>
               </div>
             </td>
 
