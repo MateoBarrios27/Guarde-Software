@@ -28,7 +28,7 @@ import { PaymentCompletedNotice, PaymentPresenceService, PaymentPresenceUser } f
 import { DataRefreshService } from '../../core/services/data-refresh-service/data-refresh.service';
 import { CommunicationService, ReceiptDeliveryResult } from '../../core/services/communication-service/communication.service';
 import { projectLatePaymentSurcharge } from '../../core/utils/late-payment-surcharge';
-import { buildReceiptLines, buildRentPreviewConcept, resolveCoverageStart, PaymentConceptLine } from '../../shared/utils/payment-concept.util';
+import { advanceCreditToApply, buildReceiptLines, buildRentPreviewConcept, countIssuedMonths, resolveCoverageStart, PaymentConceptLine } from '../../shared/utils/payment-concept.util';
 import { MonthlyInterestService } from '../../core/services/monthlyInterest-service/monthly-interest.service';
 import { MonthlyInterestRule } from '../../core/utils/interest-rule';
 import { AuthService } from '../../core/services/auth-service/auth.service';
@@ -258,6 +258,9 @@ export class FinancesComponent implements OnInit, OnDestroy {
   public applyScenarioCInterest: boolean = true;
   public selectedClientLastMonth: string = '';
   public selectedClientLastRentPending: boolean | undefined;
+  public selectedClientFirstOpenRentMonth: string = '';
+  /** Saldo a favor descontado del monto sugerido de un adelanto. */
+  public advanceCreditApplied = 0;
   public paymentMonthBreakdown: PaymentMonthBreakdown[] = [];
   public selectedClientNextPaymentDay: Date | string | null = null;
   public selectedClientNextIncreaseDay: Date | string | null = null;
@@ -1195,6 +1198,8 @@ export class FinancesComponent implements OnInit, OnDestroy {
     this.selectedClientIncreaseAnchorDate = null;
     this.selectedClientLastMonth = '';
     this.selectedClientLastRentPending = undefined;
+    this.selectedClientFirstOpenRentMonth = '';
+    this.advanceCreditApplied = 0;
     this.selectedClientNextPaymentDay = null;
     this.selectedClientNextIncreaseDay = null;
     this.selectedPlannedPaymentAmount = 0;
@@ -1491,10 +1496,15 @@ export class FinancesComponent implements OnInit, OnDestroy {
   private buildPaymentMonthBreakdown(): PaymentMonthBreakdown[] {
     if (!this.selectedClientId) return [];
 
-    const monthsToCover = this.paymentDto.isAdvancePayment && this.paymentDto.advanceMonths
+    const selectedMonths = this.paymentDto.isAdvancePayment && this.paymentDto.advanceMonths
       ? Math.max(1, this.paymentDto.advanceMonths)
       : 1;
     const coverageStart = this.getCoverageStartMonth();
+    // Alquileres ya debitados dentro de la ventana (pago planificado): la deuda actual
+    // los incluye, así que no se vuelven a sumar y la ventana nunca termina antes que ellos.
+    const lastRent = this.selectedClientLastRentPending ? this.parseMonthYear(this.selectedClientLastMonth) : null;
+    const issuedMonths = countIssuedMonths(coverageStart, lastRent);
+    const monthsToCover = this.paymentDto.isAdvancePayment ? Math.max(selectedMonths, issuedMonths) : selectedMonths;
     
     // La base siempre debe ser el alquiler original intocable
     const baseRent = Number(this.originalBaseRentCopy || this.selectedClientRentAmount || 0);
@@ -1509,10 +1519,11 @@ export class FinancesComponent implements OnInit, OnDestroy {
       const month = this.addMonths(coverageStart.year, coverageStart.month, index);
       const monthComparable = month.year * 100 + month.month;
       
-      let amount = (index === 0 && debtIsFirstMonth) ? currentDebt : baseRent;
+      const alreadyIssued = index > 0 && index < issuedMonths && debtIsFirstMonth;
+      let amount = (index === 0 && debtIsFirstMonth) ? currentDebt : alreadyIssued ? 0 : baseRent;
 
       // FIX CRÍTICO: Buscamos si para este mes ya se confirmó algún escalón de aumento
-      if (!(index === 0 && debtIsFirstMonth)) {
+      if (!(index === 0 && debtIsFirstMonth) && !alreadyIssued) {
          // Leemos los aumentos aplicados finales, o la cola si estamos en medio del proceso
          const sourceArray = this.paymentDto.appliedIncreases && this.paymentDto.appliedIncreases.length > 0 
              ? this.paymentDto.appliedIncreases 
@@ -1532,7 +1543,9 @@ export class FinancesComponent implements OnInit, OnDestroy {
       return {
         year: month.year,
         month: month.month,
-        label: this.formatMonthLabel(month.year, month.month),
+        label: index === 0 && debtIsFirstMonth && issuedMonths > 1
+          ? `${this.formatMonthLabel(month.year, month.month)} a ${this.formatMonthLabel(lastRent!.year, lastRent!.month)}`
+          : this.formatMonthLabel(month.year, month.month),
         amount: amount + (index === 0 ? extraDebt : 0)
       };
     });
@@ -1678,6 +1691,7 @@ export class FinancesComponent implements OnInit, OnDestroy {
     this.currentIncreaseFlow = 'none';
     this.selectedClientLastMonth = client.lastGeneratedMonthYear || '';
     this.selectedClientLastRentPending = client.lastRentPending;
+    this.selectedClientFirstOpenRentMonth = client.firstOpenRentMonth || '';
     
     // --- LÓGICA INFALIBLE DE $0 ---
     this.isCurrentMonthPaidFlag = false;
@@ -1851,14 +1865,18 @@ export class FinancesComponent implements OnInit, OnDestroy {
 
     // Si destildaron pago adelantado, volvemos al monto sugerido inteligente ($0 o deuda)
     if (!this.paymentDto.isAdvancePayment || !this.paymentDto.advanceMonths) {
+      this.advanceCreditApplied = 0;
       this.paymentDto.amount = suggestedAmount;
       this.onAmountChange(this.paymentDto.amount);
       return;
     }
 
     const breakdown = this.buildPaymentMonthBreakdown();
-    const totalToPay = breakdown.reduce((sum, item) => sum + item.amount, 0);
+    const monthsTotal = breakdown.reduce((sum, item) => sum + item.amount, 0);
     this.paymentMonthBreakdown = breakdown;
+    // El saldo a favor sin aplicar ya es del cliente: se descuenta del adelanto.
+    this.advanceCreditApplied = advanceCreditToApply(monthsTotal, Number(this.selectedClientBalance));
+    const totalToPay = Math.round((monthsTotal - this.advanceCreditApplied) * 100) / 100;
 
     this.paymentDto.amount = totalToPay;
     this.onAmountChange(totalToPay);
@@ -2140,7 +2158,8 @@ export class FinancesComponent implements OnInit, OnDestroy {
     return resolveCoverageStart(
       this.parseMonthYear(this.selectedClientLastMonth),
       this.selectedClientLastRentPending ?? this.selectedClientBalance < 0,
-      this.getSelectedPaymentMonth());
+      this.getSelectedPaymentMonth(),
+      this.parseMonthYear(this.selectedClientFirstOpenRentMonth));
   }
 
   private addMonths(year: number, month: number, delta: number): { year: number; month: number } {

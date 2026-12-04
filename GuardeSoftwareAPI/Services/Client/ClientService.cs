@@ -97,6 +97,7 @@ namespace GuardeSoftwareAPI.Services.client
                     InterestAmount = row.Table.Columns.Contains("interest_amount") && row["interest_amount"] != DBNull.Value ? Convert.ToDecimal(row["interest_amount"]) : 0m,
                     LastGeneratedMonthYear = row["last_generated_month_year"]?.ToString() ?? string.Empty,
                     LastRentPending = row.Table.Columns.Contains("last_rent_pending") && row["last_rent_pending"] != DBNull.Value ? Convert.ToBoolean(row["last_rent_pending"]) : null,
+                    FirstOpenRentMonth = row.Table.Columns.Contains("first_open_rent_month") && row["first_open_rent_month"] != DBNull.Value ? row["first_open_rent_month"].ToString() : null,
                     NextPaymentDay = row.Table.Columns.Contains("next_payment_day") && row["next_payment_day"] != DBNull.Value ? Convert.ToDateTime(row["next_payment_day"]) : null,
                     PlannedPaymentAmount = row.Table.Columns.Contains("planned_payment_amount") && row["planned_payment_amount"] != DBNull.Value ? Convert.ToDecimal(row["planned_payment_amount"]) : 0m,
                     HasPlannedPayment = row.Table.Columns.Contains("has_planned_payment") && row["has_planned_payment"] != DBNull.Value && Convert.ToBoolean(row["has_planned_payment"])

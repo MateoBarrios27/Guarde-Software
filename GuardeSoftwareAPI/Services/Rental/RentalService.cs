@@ -142,6 +142,7 @@ namespace GuardeSoftwareAPI.Services.rental
 					IncreaseFrequencyMonths = row.Table.Columns.Contains("IncreaseFrequencyMonths") && row["IncreaseFrequencyMonths"] != DBNull.Value ? Convert.ToInt32(row["IncreaseFrequencyMonths"]) : 4,
 					LastGeneratedMonthYear = row.Table.Columns.Contains("LastGeneratedMonthYear") && row["LastGeneratedMonthYear"] != DBNull.Value ? row["LastGeneratedMonthYear"].ToString() : null,
 					LastRentPending = row.Table.Columns.Contains("LastRentPending") && row["LastRentPending"] != DBNull.Value ? Convert.ToBoolean(row["LastRentPending"]) : null,
+					FirstOpenRentMonth = row.Table.Columns.Contains("FirstOpenRentMonth") && row["FirstOpenRentMonth"] != DBNull.Value ? row["FirstOpenRentMonth"].ToString() : null,
 					PendingSurcharge = row["PendingSurcharge"] != DBNull.Value ? Convert.ToDecimal(row["PendingSurcharge"]) : null,
 					InterestAmount = row.Table.Columns.Contains("InterestAmount") && row["InterestAmount"] != DBNull.Value ? Convert.ToDecimal(row["InterestAmount"]) : null,
 					NextPaymentDay = row.Table.Columns.Contains("NextPaymentDay") && row["NextPaymentDay"] != DBNull.Value ? Convert.ToDateTime(row["NextPaymentDay"]) : null

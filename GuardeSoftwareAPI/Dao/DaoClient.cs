@@ -45,6 +45,7 @@ namespace GuardeSoftwareAPI.Dao
                     ISNULL(step1.UI_InterestAmount, 0) AS interest_amount,
                     ISNULL(lastRentMonth.MonthYearDB, '') AS last_generated_month_year,
                     CAST(ISNULL(lastRentMonth.Pending, 0) AS BIT) AS last_rent_pending,
+                    firstOpenRentMonth.MonthYearDB AS first_open_rent_month,
                     nextPayment.NextPaymentDay AS next_payment_day,
                     ISNULL(plannedPayment.PlannedAmount, 0) AS planned_payment_amount,
                     ISNULL(plannedPayment.HasPlannedPayment, 0) AS has_planned_payment
@@ -150,6 +151,17 @@ namespace GuardeSoftwareAPI.Dao
                     WHERE cmb.rental_id = r.rental_id AND ISNULL(cmb.monthly_debits, 0) > 0
                     ORDER BY TRY_CONVERT(date, '01/' + cmb.month_year, 103) DESC
                 ) lastRentMonth
+
+                -- Primer alquiler debitado con capital impago: un adelanto arranca acá
+                -- cuando no hay atraso anterior al mes del pago (pago planificado).
+                OUTER APPLY (
+                    SELECT TOP 1 MonthYearDB = cmb.month_year
+                    FROM client_month_balances cmb
+                    WHERE cmb.rental_id = r.rental_id
+                      AND ISNULL(cmb.monthly_debits, 0) > 0
+                      AND ISNULL(cmb.unpaid_rent, 0) > 0
+                    ORDER BY TRY_CONVERT(date, '01/' + cmb.month_year, 103) ASC
+                ) firstOpenRentMonth
 
                 OUTER APPLY (
                     SELECT NextPaymentDay = CASE WHEN r.rental_id IS NULL THEN NULL ELSE COALESCE(dbo.GetPaymentCollectionDisplayMonth(r.rental_id), (

@@ -865,21 +865,25 @@
             </div>
 
             <div class="sm:border-l sm:pl-4 border-gray-200/60 flex flex-col justify-center">
-              <label class="flex items-center gap-2.5 select-none w-fit mb-2" [class.cursor-pointer]="!hasSelectedPlannedPayment" [class.opacity-60]="hasSelectedPlannedPayment">
+              <label class="flex items-center gap-2.5 select-none w-fit mb-2 cursor-pointer">
                 <input
                   type="checkbox"
                   [(ngModel)]="paymentDto.isAdvancePayment"
                   (change)="onAdvancePaymentToggle()"
-                  [disabled]="hasSelectedPlannedPayment"
-                  class="h-4 w-4 text-indigo-600 focus:ring-indigo-500 border-gray-300 rounded transition-all cursor-pointer disabled:cursor-not-allowed"
+                  class="h-4 w-4 text-indigo-600 focus:ring-indigo-500 border-gray-300 rounded transition-all cursor-pointer"
                 />
                 <span class="text-xs font-bold text-gray-700">Pago adelantado</span>
-                <span *ngIf="hasSelectedPlannedPayment" class="text-[10px] font-semibold text-violet-700">No disponible con pago planificado</span>
               </label>
               <div *ngIf="paymentDto.isAdvancePayment" class="flex items-center border border-gray-200 rounded-xl overflow-hidden bg-white w-fit shadow-2xs focus-within:ring-2 focus-within:ring-indigo-500/10 focus-within:border-indigo-500 transition-all animate-fade-in">
                 <span class="px-3 py-1.5 text-[11px] font-semibold text-gray-500 select-none bg-gray-50 border-r border-gray-200">Meses a cubrir</span>
                 <input type="number" min="1" step="1" [(ngModel)]="paymentDto.advanceMonths" (ngModelChange)="onAdvanceMonthsChange()" class="w-16 px-2.5 py-1.5 focus:outline-none text-gray-900 text-xs font-bold tabular-nums text-center" placeholder="1" />
               </div>
+              <p *ngIf="paymentDto.isAdvancePayment && hasSelectedPlannedPayment" class="mt-1.5 text-[11px] font-semibold text-violet-700">
+                Los meses ya planificados cuentan dentro del adelanto.
+              </p>
+              <p *ngIf="paymentDto.isAdvancePayment && advanceCreditApplied > 0" class="mt-1.5 text-[11px] font-semibold text-emerald-700">
+                Se descuentan $ {{ advanceCreditApplied | number:'1.2-2' }} a favor del cliente.
+              </p>
             </div>
           </div>
 

@@ -124,8 +124,14 @@ public static class PaymentProjectionPlanner
             if (previousLast != null)
             {
                 // Only unpaid rent holds the window: pending interest does not.
+                // Rents already issued from the payment month on (a planned payment)
+                // count inside the advance: the window opens at the first of them.
+                // With rent arrears before the payment month the window keeps
+                // opening at the last issued rent, as before.
+                var firstOpen = before.Rows.FirstOrDefault(row => row.MonthlyDebits > 0 && row.UnpaidRent > 0m);
                 if (previousLast.UnpaidRent > 0m)
-                    coverageStart = Month(previousLast);
+                    coverageStart = firstOpen != null && Month(firstOpen) >= paymentMonth
+                        ? Month(firstOpen) : Month(previousLast);
                 else if (Month(previousLast) >= paymentMonth)
                     coverageStart = Month(previousLast).AddMonths(1);
             }

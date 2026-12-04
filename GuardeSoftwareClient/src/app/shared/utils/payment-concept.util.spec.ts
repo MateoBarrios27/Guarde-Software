@@ -1,4 +1,4 @@
-import { buildReceiptLines, buildRentPreviewConcept, resolveCoverageStart } from './payment-concept.util';
+import { advanceCreditToApply, buildReceiptLines, buildRentPreviewConcept, countIssuedMonths, resolveCoverageStart } from './payment-concept.util';
 
 describe('payment concepts', () => {
   it('describes the rent months being collected', () => {
@@ -15,6 +15,28 @@ describe('payment concepts', () => {
     expect(resolveCoverageStart({ year: 2026, month: 10 }, false, november)).toEqual(november);
     expect(resolveCoverageStart({ year: 2026, month: 10 }, true, november)).toEqual({ year: 2026, month: 10 });
     expect(resolveCoverageStart(null, false, november)).toEqual(november);
+  });
+
+  it('counts already planned rents inside an advance (28/11 case)', () => {
+    const november = { year: 2026, month: 11 };
+    const december = { year: 2026, month: 12 };
+    const may = { year: 2027, month: 5 };
+    // Plan de diciembre a mayo pendiente: arranca en diciembre, no en mayo.
+    expect(resolveCoverageStart(may, true, november, december)).toEqual(december);
+    // Atraso anterior al mes del pago: se mantiene la regla de siempre (último débito).
+    expect(resolveCoverageStart(may, true, november, { year: 2026, month: 10 })).toEqual(may);
+    // Sin dato del primer impago, igual que antes.
+    expect(resolveCoverageStart(december, true, november, null)).toEqual(december);
+  });
+
+  it('does not charge already issued plan months twice and discounts credit', () => {
+    const december = { year: 2026, month: 12 };
+    expect(countIssuedMonths(december, { year: 2027, month: 5 })).toBe(6);
+    expect(countIssuedMonths(december, december)).toBe(1);
+    expect(countIssuedMonths(december, null)).toBe(1);
+    expect(advanceCreditToApply(532800, 88800)).toBe(88800);
+    expect(advanceCreditToApply(50000, 88800)).toBe(50000);
+    expect(advanceCreditToApply(532800, -1000)).toBe(0);
   });
 
   it('puts every stored concept on its own receipt line', () => {

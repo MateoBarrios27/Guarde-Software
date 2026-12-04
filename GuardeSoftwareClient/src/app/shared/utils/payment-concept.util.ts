@@ -17,18 +17,41 @@ export interface CoverageMonth {
 /**
  * Primer mes que cubre un cobro, igual que PaymentProjectionPlanner: el último alquiler
  * debitado si sigue pendiente; si está pago y es del mes del cobro o posterior, el siguiente.
+ * Si el primer alquiler impago es del mes del cobro o posterior (pago planificado, sin atraso),
+ * el cobro arranca en ese mes: los meses ya debitados cuentan dentro del adelanto.
  */
 export function resolveCoverageStart(
   lastRent: CoverageMonth | null,
   lastRentPending: boolean,
-  selected: CoverageMonth
+  selected: CoverageMonth,
+  firstOpenRent: CoverageMonth | null = null
 ): CoverageMonth {
   if (!lastRent) return selected;
-  if (lastRentPending) return lastRent;
+  if (lastRentPending) {
+    return firstOpenRent && firstOpenRent.year * 12 + firstOpenRent.month >= selected.year * 12 + selected.month
+      ? firstOpenRent
+      : lastRent;
+  }
   if (lastRent.year * 12 + lastRent.month < selected.year * 12 + selected.month) return selected;
   return lastRent.month === 12
     ? { year: lastRent.year + 1, month: 1 }
     : { year: lastRent.year, month: lastRent.month + 1 };
+}
+
+/**
+ * Meses de la ventana que ya tienen alquiler debitado (desde el inicio hasta el último
+ * débito pendiente). La deuda actual ya los incluye: el desglose no los vuelve a sumar
+ * y un adelanto nunca termina antes que ellos. Mínimo 1.
+ */
+export function countIssuedMonths(start: CoverageMonth, lastPendingRent: CoverageMonth | null): number {
+  if (!lastPendingRent) return 1;
+  return Math.max(1, (lastPendingRent.year * 12 + lastPendingRent.month) - (start.year * 12 + start.month) + 1);
+}
+
+/** Saldo a favor sin aplicar que se descuenta del total sugerido de un adelanto. */
+export function advanceCreditToApply(monthsTotal: number, clientBalance: number): number {
+  const credit = clientBalance > 0 ? Math.round(clientBalance * 100) / 100 : 0;
+  return Math.max(0, Math.min(monthsTotal, credit));
 }
 
 const MONTH_NAMES = [
