@@ -1,6 +1,6 @@
 import { isTableViewAtBottom, toggleTableScroll } from '../../shared/utils/table-scroll.util';
 import { ClientAmountColumn, displayedAmount, orderByProjectedAmount, projectableSortColumn, sumDisplayedAmounts } from './client-projection.util';
-import { ClientProjectedNextMonthItem } from '../../core/dtos/client/ClientProjectedNextMonthDto';
+import { ClientProjectedNextMonthItem, ClientProjectedNextMonthResult } from '../../core/dtos/client/ClientProjectedNextMonthDto';
 import { AfterViewInit, ChangeDetectionStrategy, ChangeDetectorRef, Component, ElementRef, HostListener, NgZone, OnDestroy, OnInit, ViewChild } from '@angular/core';
 import { CommonModule, CurrencyPipe, Location } from '@angular/common';
 import { FormsModule } from '@angular/forms';
@@ -197,7 +197,7 @@ export class ClientsComponent implements OnInit, AfterViewInit, OnDestroy {
   private projectionInFlight = false;
   // Clients in view without projection once it has loaded (calculation failed or no active rental).
   public projectionMissingCount = 0;
-  public projectionIncreaseMissingCount = 0;
+  public projectionIncreaseFromDefaultCount = 0;
   // Searches, filters and sorting reuse the last calculation; payments and edits invalidate it.
   private readonly projectionTtlMs = 60_000;
 
@@ -234,6 +234,8 @@ export class ClientsComponent implements OnInit, AfterViewInit, OnDestroy {
   private consumingClientNavigationQuery = false;
   private readonly dataRefreshSubscription = new Subscription();
 
+  readonly isObserver: boolean;
+
   constructor(
     private clientService: ClientService, 
     private statisticsService: StatisticsService, 
@@ -252,6 +254,13 @@ export class ClientsComponent implements OnInit, AfterViewInit, OnDestroy {
     public authService: AuthService,
   ) 
   {
+    // El Observador usa esta misma pantalla en sólo lectura y con el saldo como único importe.
+    this.isObserver = this.authService.isObserver();
+    if (this.isObserver) {
+      // Filtrar por interés o saldo anterior revelaría importes que no ve.
+      this.quickFiltersList = this.quickFiltersList.filter(
+        filter => filter.value !== 'intereses_impagos' && filter.value !== 'saldo_anterior');
+    }
     this.dataRefreshSubscription.add(
       this.searchSubject.pipe(
         // Sin distinctUntilChanged: un reinicio de filtros vacía la búsqueda sin pasar por el subject,
@@ -509,8 +518,10 @@ export class ClientsComponent implements OnInit, AfterViewInit, OnDestroy {
         if (event.domains.some(domain =>
           domain === 'clients' || domain === 'finances' || domain === 'lockers',
         )) {
-          this.invalidateProjection();
-          void this.loadClients();
+          // En segundo plano se conserva lo visible; un cálculo todavía en curso se descarta igual.
+          if (event.background && !this.projectionInFlight) this.projectionLoadedAt = 0;
+          else this.invalidateProjection();
+          void this.loadClients({ silent: event.background });
           this.loadStatistics();
         }
       }),
@@ -520,7 +531,7 @@ export class ClientsComponent implements OnInit, AfterViewInit, OnDestroy {
       this.offlineService.isOnline$.subscribe(() => {
         this.applyProjection();
         void this.ensureProjection();
-        void this.loadClients();
+        void this.loadClients({ silent: true });
       }),
     );
 
@@ -623,7 +634,13 @@ export class ClientsComponent implements OnInit, AfterViewInit, OnDestroy {
   private loadSupportingData(): void {
     this.warehouseService.getWarehouses().subscribe(data => { this.warehouses = data; this.refreshTagsPopoverLayout(); this.cdr.markForCheck(); });
     this.billingTypeService.getBillingTypes().subscribe(data => { this.billingTypes = data; this.refreshTagsPopoverLayout(); this.cdr.markForCheck(); });
-    this.paymentMethodService.getPaymentMethods().subscribe(data => { this.paymentMethods = data; this.refreshTagsPopoverLayout(); this.cdr.markForCheck(); });
+    this.paymentMethodService.getPaymentMethods().subscribe(data => {
+      this.paymentMethods = data;
+      // Si las filas llegaron antes que el catálogo (offline), completar la sigla del método.
+      for (const c of this.clientes) this.applyPaymentMethodBadge(c);
+      this.refreshTagsPopoverLayout();
+      this.cdr.markForCheck();
+    });
     this.lockerTypeService.getLockerTypes().subscribe(data => { this.lockerTypes = data; this.refreshTagsPopoverLayout(); this.cdr.markForCheck(); });
   }
 
@@ -1119,14 +1136,18 @@ export class ClientsComponent implements OnInit, AfterViewInit, OnDestroy {
     return Number.isNaN(date.getTime()) ? null : date;
   }
 
-  async loadClients(): Promise<void> {
+  /** `silent`: relee sin reemplazar la tabla por el esqueleto de carga. */
+  async loadClients({ silent = false }: { silent?: boolean } = {}): Promise<void> {
     const loadSequence = ++this.clientLoadSequence;
-    this.isLoading = true;
+    // Si reemplaza a una carga visible que no terminó, se comporta como ella.
+    const quiet = silent && !this.isLoading;
+    if (!quiet) this.isLoading = true;
     this.cdr.markForCheck();
 
     if (!this.offlineService.isOnline) {
-      // Load from IndexedDB cache
-      const cached = await this.idb.getCachedClients();
+      // Load from IndexedDB cache. La copia local trae importes que el Observador no ve.
+      const cached = this.isObserver ? [] : await this.idb.getCachedClients();
+      if (this.isObserver) this.showToastNotification('Sin conexión: no se pueden consultar los clientes.', 'error');
       if (loadSequence !== this.clientLoadSequence) return;
       
       // We map the cached Client model (which is simple) to the TableClient format as best as possible
@@ -1157,6 +1178,7 @@ export class ClientsComponent implements OnInit, AfterViewInit, OnDestroy {
         departureStatus: c.departureStatus ?? null,
         interestAmount: c.interestAmount ?? 0,
         lastGeneratedMonthYear: c.lastGeneratedMonthYear,
+        lastRentPending: c.lastRentPending,
         color: c.color,
         status: c.status ?? (c.active ? 'Al día' : 'Baja'),
         nextPaymentDay: this.parseCachedDate(c.nextPaymentDay),
@@ -1213,8 +1235,15 @@ export class ClientsComponent implements OnInit, AfterViewInit, OnDestroy {
     };
 
     try {
-      const result = await firstValueFrom(this.clientService.getTableClients(request));
+      // Con la proyección en pantalla, la lectura silenciosa cambia filas y proyección juntas:
+      // si cualquiera falla queda todo como estaba y nunca se mezclan cifras de distinto momento.
+      const projectionRequest = quiet && this.projectionReady ? ++this.projectionRequestId : null;
+      const [result, projected] = await Promise.all([
+        firstValueFrom(this.clientService.getTableClients(request)),
+        projectionRequest === null ? null : firstValueFrom(this.clientService.getProjectedNextMonth()),
+      ]);
       if (loadSequence !== this.clientLoadSequence) return;
+      if (projected && projectionRequest === this.projectionRequestId) this.storeProjection(projected);
       this.clientes = result.items;
       this.totalClientes = result.totalCount;
       this.precomputeClientProps();
@@ -1289,7 +1318,37 @@ export class ClientsComponent implements OnInit, AfterViewInit, OnDestroy {
         c._bgColor = '';
         c._colorLight = null;
       }
+      this.applyPaymentMethodBadge(c);
     }
+  }
+
+  /** B = banco/transferencia, E = efectivo, MP = Mercado Pago (en producción el método se llama «MP»). */
+  private applyPaymentMethodBadge(c: TableClient): void {
+    const id = c.preferredPaymentMethodId ?? 0;
+    // Offline la fila trae sólo el id: el nombre sale del catálogo de métodos.
+    const name = (c.preferredPaymentMethod || (id > 0 ? this.paymentMethods.find(p => p.id === id)?.name : '') || '').trim();
+    if (!name) {
+      c._paymentMethodCode = null;
+      c._paymentMethodName = null;
+      c._paymentMethodTone = null;
+      return;
+    }
+    const key = name.normalize('NFD').replace(/[̀-ͯ]/g, '').toLowerCase();
+    let code: string;
+    let tone: 'bank' | 'cash' | 'mp' | 'other';
+    if (key === 'mp' || key.includes('mercado')) {
+      code = 'MP'; tone = 'mp';
+    } else if (key.includes('efectivo')) {
+      code = 'E'; tone = 'cash';
+    } else if (key.includes('transfer') || key.includes('banc')) {
+      code = 'B'; tone = 'bank';
+    } else {
+      code = name.split(/\s+/).map(w => w.charAt(0)).join('').slice(0, 2).toUpperCase();
+      tone = 'other';
+    }
+    c._paymentMethodCode = code;
+    c._paymentMethodName = name;
+    c._paymentMethodTone = tone;
   }
 
   handleSort(field: string): void {
@@ -1323,7 +1382,7 @@ export class ClientsComponent implements OnInit, AfterViewInit, OnDestroy {
   }
 
   get canProject(): boolean {
-    return !this.showInactivos && this.offlineService.isOnline;
+    return !this.isObserver && !this.showInactivos && this.offlineService.isOnline;
   }
 
   get projectionReady(): boolean {
@@ -1380,9 +1439,7 @@ export class ClientsComponent implements OnInit, AfterViewInit, OnDestroy {
     try {
       const result = await firstValueFrom(this.clientService.getProjectedNextMonth());
       if (requestId !== this.projectionRequestId) return;
-      this.projection = new Map(result.items.map(item => [item.clientId, item]));
-      this.projectionTargetMonth = this.parseCachedDate(result.targetMonth);
-      this.projectionLoadedAt = Date.now();
+      this.storeProjection(result);
     } catch (error) {
       if (requestId !== this.projectionRequestId) return;
       console.error('Error al calcular la proyección del mes siguiente:', error);
@@ -1396,6 +1453,12 @@ export class ClientsComponent implements OnInit, AfterViewInit, OnDestroy {
     this.applyProjection();
   }
 
+  private storeProjection(result: ClientProjectedNextMonthResult): void {
+    this.projection = new Map(result.items.map(item => [item.clientId, item]));
+    this.projectionTargetMonth = this.parseCachedDate(result.targetMonth);
+    this.projectionLoadedAt = Date.now();
+  }
+
   /** Attaches each client's projection (or clears it), reorders by projected amounts and refreshes totals. */
   private applyProjection(): void {
     const active = this.projectionActive;
@@ -1406,21 +1469,19 @@ export class ClientsComponent implements OnInit, AfterViewInit, OnDestroy {
       this.clientes = orderByProjectedAmount(this.clientes, this.sortFieldClientes, this.sortDirectionClientes, true);
     }
     this.projectionMissingCount = this.projectionReady ? this.clientes.filter(cliente => !cliente._projection).length : 0;
-    this.projectionIncreaseMissingCount = this.projectionReady ? this.clientes.filter(cliente => cliente._projection?.increasePercentageMissing).length : 0;
+    this.projectionIncreaseFromDefaultCount = this.projectionReady ? this.clientes.filter(cliente => cliente._projection?.increaseFromDefault).length : 0;
     this.calculateTotals();
     this.cdr.markForCheck();
   }
 
-  /** Why the projected rent differs from the current one, or why it could not be raised. */
+  /** Why the projected rent differs from the current one. */
   projectedRentHint(cliente: TableClient): string {
     const projected = this.projectionActive ? cliente._projection : null;
     if (!projected) return '';
-    if (projected.increasePercentageMissing) {
-      return 'Le corresponde un aumento pero no hay porcentaje configurado para ese mes: se muestra el abono vigente.';
-    }
     if (projected.increasePercentage) {
       const percentage = projected.increasePercentage.toLocaleString('es-AR', { maximumFractionDigits: 2 });
-      return `Incluye un aumento del ${percentage} %, redondeado hacia arriba según el medio de pago.`;
+      const increase = projected.increaseFromDefault ? 'el aumento predeterminado' : 'un aumento';
+      return `Incluye ${increase} del ${percentage} %, redondeado hacia arriba según el medio de pago.`;
     }
     return '';
   }
@@ -1898,6 +1959,7 @@ export class ClientsComponent implements OnInit, AfterViewInit, OnDestroy {
   }
 
   onClientCommentChange(cliente: TableClient): void {
+    if (this.isObserver) return;
     if (!cliente.commentUpdatedAt) {
       cliente.commentUpdatedAt = new Date();
     }

@@ -137,6 +137,7 @@ namespace GuardeSoftwareAPI.Controllers
                     {
                         Message = "Payment and account movement created successfully.",
                         Concept = dto.Concept,
+                        ReceiptLines = dto.ReceiptLines,
                         SurchargeAmount = dto.SurchargeAmount,
                         SurchargeAction = dto.SurchargeAction
                     });

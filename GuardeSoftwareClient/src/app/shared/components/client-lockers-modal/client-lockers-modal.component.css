@@ -1,0 +1,23 @@
+.client-lockers-table {
+  max-height: min(21rem, 45dvh);
+  overflow: auto;
+  overscroll-behavior: contain;
+  border: 1px solid #e2e8f0;
+  border-radius: 0.75rem;
+}
+
+.client-lockers-table th {
+  position: sticky;
+  top: 0;
+  z-index: 1;
+}
+
+.client-lockers-table tr.is-selected td {
+  background: #eff6ff;
+}
+
+.client-lockers-table input[type='checkbox'] {
+  width: 1.25rem;
+  height: 1.25rem;
+  accent-color: #2563eb;
+}

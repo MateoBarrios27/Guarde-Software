@@ -13,6 +13,8 @@ public class PendingRentalDTO
     public DateTime? IncreaseAnchorDate { get; set; }
     public int IncreaseFrequencyMonths { get; set; }
     public string? LastGeneratedMonthYear { get; set; }
+    public bool? LastRentPending { get; set; }
+    public string? FirstOpenRentMonth { get; set; }
     public decimal? PendingSurcharge { get; set; }
     public decimal? InterestAmount { get; set; }
     public DateTime? NextPaymentDay { get; set; }

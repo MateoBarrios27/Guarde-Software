@@ -1,0 +1,105 @@
+<div class="g-overlay">
+  <div class="g-modal g-modal--wide" role="dialog" aria-modal="true" aria-labelledby="client-lockers-title"
+       cdkTrapFocus [cdkTrapFocusAutoCapture]="true">
+
+    <header class="g-modal__header">
+      <div class="g-modal__heading">
+        <span class="g-modal__icon" aria-hidden="true"><app-icon name="package" class="h-5 w-5"></app-icon></span>
+        <div class="min-w-0">
+          <h3 id="client-lockers-title" class="g-modal__title">Cambiar bauleras</h3>
+          <p class="g-modal__subtitle">{{ client.fullName }}</p>
+        </div>
+      </div>
+      <button type="button" cdkFocusInitial class="g-modal__close" aria-label="Cerrar" [disabled]="saving" (click)="close()">
+        <app-icon name="x" class="h-4 w-4"></app-icon>
+      </button>
+    </header>
+
+    <div class="g-modal__body space-y-4">
+      @if (loading) {
+        <p class="text-sm font-semibold text-slate-500" role="status">Cargando las bauleras…</p>
+      } @else {
+        @if (error) {
+          <div class="rounded-xl bg-[#E11D48] p-3 text-sm font-bold text-white">
+            <p role="alert">{{ error }}</p>
+            @if (conflict) {
+              <button type="button" class="g-btn g-btn--secondary g-btn--sm mt-2" (click)="outdated.emit()">Actualizar ficha</button>
+            } @else if (!warehouseOptions.length) {
+              <button type="button" class="g-btn g-btn--secondary g-btn--sm mt-2" (click)="load()">Volver a intentar</button>
+            }
+          </div>
+        }
+
+        @if (warehouseOptions.length) {
+          <div class="grid grid-cols-1 gap-3 sm:grid-cols-2">
+            <div>
+              <label for="client-lockers-search" class="g-label">Buscar baulera</label>
+              <input id="client-lockers-search" type="search" class="g-field" placeholder="Ej.: A-023" autocomplete="off"
+                     [(ngModel)]="search" (ngModelChange)="filter()">
+            </div>
+            <div>
+              <label for="client-lockers-warehouse" class="g-label">Depósito</label>
+              <select id="client-lockers-warehouse" class="g-field" [(ngModel)]="warehouseFilter" (ngModelChange)="filter()">
+                <option value="">Todos los depósitos</option>
+                @for (warehouse of warehouseOptions; track warehouse.id) {
+                  <option [value]="warehouse.id">{{ warehouse.name }}</option>
+                }
+              </select>
+            </div>
+          </div>
+
+          <div class="client-lockers-table">
+            <table class="g-table">
+              <thead>
+                <tr>
+                  <th class="g-center"><span class="sr-only">Asignada</span></th>
+                  <th>Baulera</th>
+                  <th>Depósito</th>
+                  <th>Tipo</th>
+                </tr>
+              </thead>
+              <tbody>
+                @for (option of visibleOptions; track option.locker.id) {
+                  <tr [class.is-selected]="selectedIds.has(option.locker.id)">
+                    <td class="g-center">
+                      <input #choice type="checkbox" [id]="'client-locker-' + option.locker.id"
+                             [checked]="selectedIds.has(option.locker.id)" [disabled]="saving || conflict"
+                             (change)="toggle(option.locker.id, choice.checked)">
+                    </td>
+                    <td>
+                      <label [for]="'client-locker-' + option.locker.id" class="g-strong block cursor-pointer">
+                        {{ option.locker.identifier || 'Sin nombre' }}
+                      </label>
+                      @if (option.initiallyAssigned) {
+                        <span class="text-[11px] font-bold text-[#1D4ED8]">Ya asignada</span>
+                      }
+                    </td>
+                    <td>{{ option.warehouse }}</td>
+                    <td>{{ option.type }}</td>
+                  </tr>
+                } @empty {
+                  <tr><td colspan="4" class="g-table__empty g-center">No hay bauleras para esa búsqueda.</td></tr>
+                }
+              </tbody>
+            </table>
+          </div>
+        }
+
+        @if (addedLabels.length || removedLabels.length) {
+          <div class="space-y-2 rounded-xl bg-slate-100 p-3 text-sm text-[#172033]" aria-live="polite">
+            @if (addedLabels.length) { <p><strong class="font-extrabold">Vas a agregar:</strong> {{ addedLabels.join(', ') }}</p> }
+            @if (removedLabels.length) { <p><strong class="font-extrabold">Vas a quitar:</strong> {{ removedLabels.join(', ') }}</p> }
+          </div>
+        }
+      }
+    </div>
+
+    <footer class="g-modal__footer">
+      <button type="button" class="g-btn g-btn--secondary" [disabled]="saving" (click)="close()">Cancelar</button>
+      <button type="button" class="g-btn g-btn--primary" [disabled]="!canSave" (click)="save()">
+        <app-icon name="check" class="h-4 w-4"></app-icon>
+        {{ saving ? 'Guardando…' : 'Guardar cambios' }}
+      </button>
+    </footer>
+  </div>
+</div>

@@ -53,4 +53,8 @@ export interface ClientDetailDTO{
     comment?: string;
     commentUpdatedAt?: Date | string | null;
     departureStatus?: string | null;
+
+    // Sólo llegan al Observador.
+    lastPaymentDate?: string | null;
+    currentMonthPaid?: boolean | null;
 }

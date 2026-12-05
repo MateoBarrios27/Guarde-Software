@@ -152,6 +152,7 @@ builder.Services.AddScoped<IJwtTokenGenerator, JwtTokenGenerator>();
 
 builder.Services.AddScoped<AccessDB>();
 builder.Services.AddScoped<DaoUser>();
+builder.Services.AddScoped<DaoObserver>();
 builder.Services.AddScoped<DaoNotification>();
 //SERVICES
 builder.Services.AddScoped<IAccountMovementService, AccountMovementService>();
@@ -188,6 +189,8 @@ builder.Services.AddScoped<IClientMonthBalanceService, ClientMonthBalanceService
 builder.Services.AddScoped<IPaymentStateService, PaymentStateService>();
 builder.Services.AddScoped<INotificationService, NotificationService>();
 builder.Services.AddSingleton<PaymentPresenceRegistry>();
+builder.Services.AddSingleton<CashPresenceRegistry>();
+builder.Services.AddScoped<CashUserResolver>();
 
 // Chat en vivo de la web: horario laboral, bandeja de la administración y widget público.
 builder.Services.AddSingleton(TimeProvider.System);
@@ -296,16 +299,16 @@ app.UseHttpsRedirection();
 
 app.UseAuthentication();
 
-app.UseMiddleware<ObserverReadOnlyMiddleware>();
+app.UseMiddleware<ObserverAccessMiddleware>();
 
 app.UseAuthorization();
 
 app.MapControllers();
 
 // --- Hub de SignalR para alertas y notificaciones en tiempo real ---
-app.MapHub<AlertHub>("/hubs/alert");
-app.MapHub<CommunicationHub>("/hubs/communications");
-app.MapHub<CashHub>("/hubs/cash");
+app.MapHub<AlertHub>("/hubs/alert").RequireAuthorization();
+app.MapHub<CommunicationHub>("/hubs/communications").RequireAuthorization();
+app.MapHub<CashHub>("/hubs/cash").RequireAuthorization();
 app.MapHub<PaymentPresenceHub>("/hubs/payment-presence");
 app.MapHub<ChatStaffHub>("/hubs/chat");
 app.MapHub<ChatVisitorHub>("/hubs/chat-visitor").RequireCors(PublicChatPolicy.Name);

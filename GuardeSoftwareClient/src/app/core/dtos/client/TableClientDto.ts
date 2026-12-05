@@ -32,6 +32,10 @@ export interface TableClient {
   _isFutureMonth?: boolean;
   _bgColor?: string;
   _colorLight?: string | null;
+  // Sigla del método de pago preferido (B, E, MP) y su nombre completo para el title.
+  _paymentMethodCode?: string | null;
+  _paymentMethodName?: string | null;
+  _paymentMethodTone?: 'bank' | 'cash' | 'mp' | 'other' | null;
   // Next-month projection (see ClientProjectedNextMonthItem); only set while the projected view is on.
   _projection?: ClientProjectedNextMonthItem | null;
 }

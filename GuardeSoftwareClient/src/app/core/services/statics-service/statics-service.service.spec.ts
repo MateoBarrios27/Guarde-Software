@@ -1,13 +1,17 @@
+import { provideHttpClient } from '@angular/common/http';
+import { provideHttpClientTesting } from '@angular/common/http/testing';
 import { TestBed } from '@angular/core/testing';
 
-import { StaticsServiceService } from './statics-service.service';
+import { StatisticsService } from './statics-service.service';
 
-describe('StaticsServiceService', () => {
-  let service: StaticsServiceService;
+describe('StatisticsService', () => {
+  let service: StatisticsService;
 
   beforeEach(() => {
-    TestBed.configureTestingModule({});
-    service = TestBed.inject(StaticsServiceService);
+    TestBed.configureTestingModule({
+      providers: [provideHttpClient(), provideHttpClientTesting()],
+    });
+    service = TestBed.inject(StatisticsService);
   });
 
   it('should be created', () => {

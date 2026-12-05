@@ -277,9 +277,19 @@ namespace GuardeSoftwareAPI.Dao
             return await accessDB.GetTableAsync("lockers_by_client", query, parameters);
         }
 
-        public async Task<bool> DeleteLocker(int id)
+        public async Task<bool> DeleteLocker(int id, bool requireUnassigned = false)
         {
-            string query = "UPDATE lockers SET active = 0 WHERE locker_id = @locker_id";
+            string query = requireUnassigned
+                ? """
+                    UPDATE lockers WITH (UPDLOCK, HOLDLOCK)
+                    SET active = 0
+                    WHERE locker_id = @locker_id AND active = 1 AND rental_id IS NULL AND status <> 'OCUPADO'
+                      AND NOT EXISTS (
+                          SELECT 1 FROM rental_lockers WITH (UPDLOCK, HOLDLOCK)
+                          WHERE locker_id = @locker_id
+                      )
+                    """
+                : "UPDATE lockers SET active = 0 WHERE locker_id = @locker_id";
 
             SqlParameter[] parameters =
             [
@@ -451,17 +461,29 @@ namespace GuardeSoftwareAPI.Dao
             return result != null && result != DBNull.Value && Convert.ToInt32(result) == 1;
         }
 
-        public async Task<bool> UpdateLockerStatus(int lockerId, string status)
+        public async Task<(int? RentalId, bool IsFreeSpace, string Status)?> GetAssignmentForUpdateAsync(
+            int lockerId, SqlConnection connection, SqlTransaction transaction)
         {
-            SqlParameter[] parameters =
-            [
-                new SqlParameter("@locker_id",SqlDbType.Int) {Value = lockerId},
-                new SqlParameter("@status",SqlDbType.VarChar,50){Value = status},
-            ];
+            const string query = """
+                SELECT rental_id, ISNULL(is_free_space, 0), status
+                FROM lockers WITH (UPDLOCK, HOLDLOCK)
+                WHERE locker_id = @LockerId AND active = 1;
+                """;
+            using var command = new SqlCommand(query, connection, transaction);
+            command.Parameters.Add("@LockerId", SqlDbType.Int).Value = lockerId;
+            using var reader = await command.ExecuteReaderAsync();
+            if (!await reader.ReadAsync()) return null;
+            return (reader.IsDBNull(0) ? null : reader.GetInt32(0), reader.GetBoolean(1), reader.GetString(2));
+        }
 
-            string query = "UPDATE lockers SET status = @status WHERE locker_id = @locker_id";
-
-            return await accessDB.ExecuteCommandAsync(query, parameters) > 0;
+        public async Task<bool> UpdateLockerStatusTransactionAsync(
+            int lockerId, string status, SqlConnection connection, SqlTransaction transaction)
+        {
+            const string query = "UPDATE lockers SET status = @Status WHERE locker_id = @LockerId";
+            using var command = new SqlCommand(query, connection, transaction);
+            command.Parameters.Add("@LockerId", SqlDbType.Int).Value = lockerId;
+            command.Parameters.Add("@Status", SqlDbType.VarChar, 50).Value = status;
+            return await command.ExecuteNonQueryAsync() > 0;
         }
 
         /// <summary>
@@ -522,10 +544,11 @@ namespace GuardeSoftwareAPI.Dao
                 else
                 {
                     // Baulera normal: limpiar rental_id y poner disponible
-                    string updateQuery = "UPDATE lockers SET rental_id = NULL, status = 'DISPONIBLE' WHERE locker_id = @locker_id";
+                    string updateQuery = "UPDATE lockers SET rental_id = NULL, status = 'DISPONIBLE' WHERE locker_id = @locker_id AND rental_id = @rental_id";
                     using (var cmd = new SqlCommand(updateQuery, connection, transaction))
                     {
                         cmd.Parameters.Add(new SqlParameter("@locker_id", SqlDbType.Int) { Value = lockerId });
+                        cmd.Parameters.Add(new SqlParameter("@rental_id", SqlDbType.Int) { Value = rentalId });
                         totalAffected += await cmd.ExecuteNonQueryAsync();
                     }
                 }
@@ -611,7 +634,7 @@ namespace GuardeSoftwareAPI.Dao
                 else
                 {
                     // Baulera normal: UPDATE con doble check
-                    string updateQuery = "UPDATE lockers SET rental_id = @rental_id, status = 'OCUPADO' WHERE locker_id = @locker_id AND rental_id IS NULL AND status = 'DISPONIBLE'";
+                    string updateQuery = "UPDATE lockers SET rental_id = @rental_id, status = 'OCUPADO' WHERE locker_id = @locker_id AND active = 1 AND is_free_space = 0 AND rental_id IS NULL AND status = 'DISPONIBLE'";
                     using (var cmd = new SqlCommand(updateQuery, connection, transaction))
                     {
                         cmd.Parameters.Add(new SqlParameter("@rental_id", SqlDbType.Int) { Value = rentalId });

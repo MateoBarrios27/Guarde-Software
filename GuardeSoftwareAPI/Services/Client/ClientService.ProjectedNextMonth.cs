@@ -50,7 +50,7 @@ public partial class ClientService
                         Balance = Negate(statement.NetDebt),
                         StatementTotal = statement.CurrentBalance,
                         IncreasePercentage = statement.RentIncreasePercentage,
-                        IncreasePercentageMissing = statement.RentIncreasePercentageMissing
+                        IncreaseFromDefault = statement.RentIncreaseFromDefault
                     });
                 }
                 catch (Exception ex) when (ex is not OperationCanceledException)

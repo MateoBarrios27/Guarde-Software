@@ -96,6 +96,8 @@ namespace GuardeSoftwareAPI.Services.client
                     IsSixMonthPromotion = row.Table.Columns.Contains("is_six_month_promotion") && row["is_six_month_promotion"] != DBNull.Value && Convert.ToBoolean(row["is_six_month_promotion"]),
                     InterestAmount = row.Table.Columns.Contains("interest_amount") && row["interest_amount"] != DBNull.Value ? Convert.ToDecimal(row["interest_amount"]) : 0m,
                     LastGeneratedMonthYear = row["last_generated_month_year"]?.ToString() ?? string.Empty,
+                    LastRentPending = row.Table.Columns.Contains("last_rent_pending") && row["last_rent_pending"] != DBNull.Value ? Convert.ToBoolean(row["last_rent_pending"]) : null,
+                    FirstOpenRentMonth = row.Table.Columns.Contains("first_open_rent_month") && row["first_open_rent_month"] != DBNull.Value ? row["first_open_rent_month"].ToString() : null,
                     NextPaymentDay = row.Table.Columns.Contains("next_payment_day") && row["next_payment_day"] != DBNull.Value ? Convert.ToDateTime(row["next_payment_day"]) : null,
                     PlannedPaymentAmount = row.Table.Columns.Contains("planned_payment_amount") && row["planned_payment_amount"] != DBNull.Value ? Convert.ToDecimal(row["planned_payment_amount"]) : 0m,
                     HasPlannedPayment = row.Table.Columns.Contains("has_planned_payment") && row["has_planned_payment"] != DBNull.Value && Convert.ToBoolean(row["has_planned_payment"])
@@ -246,17 +248,9 @@ namespace GuardeSoftwareAPI.Services.client
                 {
                     nextIncreaseAnchorDate = dto.LegacyNextIncreaseDate.Value.Date;
                 }
-                else 
+                else
                 {
-                    DateTime calculationBaseDate = startDate;
-
-                    if (startDate.Day > 20)
-                    {
-                        calculationBaseDate = startDate.AddMonths(1);
-                    }
-
-                    var firstAnniversary = calculationBaseDate.AddMonths(frequency - 1); 
-                    nextIncreaseAnchorDate = new DateTime(firstAnniversary.Year, firstAnniversary.Month, 1);
+                    nextIncreaseAnchorDate = CalculateNewClientIncreaseAnchor(startDate, frequency);
                 }
 
                 Rental rental = new()
@@ -1316,7 +1310,7 @@ namespace GuardeSoftwareAPI.Services.client
             decimal currentPercentage = ((rounded - originalRent) / originalRent) * 100m;
 
             // El redondeo nunca puede dejar el aumento efectivo por debajo del
-            // porcentaje configurado en monthly_increase_settings.
+            // porcentaje efectivo del mes.
             while (currentPercentage < targetPercentage)
             {
                 rounded += step;
@@ -1341,6 +1335,20 @@ namespace GuardeSoftwareAPI.Services.client
         {
             if (amount == 0) return 0;
             return Math.Round(amount / 1000m, MidpointRounding.AwayFromZero) * 1000m;
+        }
+
+        // Regla del alta (también vale para la reactivación): desde el día 21 se cuenta a partir del mes siguiente.
+        private static DateTime CalculateNewClientIncreaseAnchor(DateTime startDate, int frequency)
+        {
+            DateTime calculationBaseDate = startDate;
+
+            if (startDate.Day > 20)
+            {
+                calculationBaseDate = startDate.AddMonths(1);
+            }
+
+            var firstAnniversary = calculationBaseDate.AddMonths(frequency - 1);
+            return new DateTime(firstAnniversary.Year, firstAnniversary.Month, 1);
         }
 
         public async Task ReactivateClientAsync(int clientId, CreateClientDTO dto)
@@ -1391,7 +1399,7 @@ namespace GuardeSoftwareAPI.Services.client
                             BillingTypeId = dto.BillingTypeId ?? existingClient.BillingTypeId,
                             Notes = string.IsNullOrWhiteSpace(dto.Notes) ? existingClient.Notes : dto.Notes.Trim(),
                             RegistrationDate = existingClient.RegistrationDate, 
-                            IncreaseFrequencyMonths = existingClient.IncreaseFrequencyMonths, 
+                            IncreaseFrequencyMonths = dto.IsLegacy6MonthPromo || dto.IsSixMonthPromotion ? 6 : 4,
                             IsSixMonthPromotion = dto.IsLegacy6MonthPromo || dto.IsSixMonthPromotion,
                             InitialAmount = existingClient.InitialAmount,
                             ReceiveCommunications = dto.ReceiveCommunications
@@ -1422,11 +1430,7 @@ namespace GuardeSoftwareAPI.Services.client
 
                         // FIX UTC
                         DateTime startDate = TimeHelper.GetArgentinaTime();
-                        DateTime calculationBaseDate = startDate.Date;
-                        if (calculationBaseDate.Day > 20) calculationBaseDate = calculationBaseDate.AddMonths(1);
-                        int frequency = existingClient.IncreaseFrequencyMonths > 0 ? existingClient.IncreaseFrequencyMonths : 4;
-                        var firstAnniversary = calculationBaseDate.AddMonths(frequency - 1); 
-                        DateTime nextIncreaseAnchorDate = new DateTime(firstAnniversary.Year, firstAnniversary.Month, 1);
+                        DateTime nextIncreaseAnchorDate = CalculateNewClientIncreaseAnchor(startDate, dto.IsLegacy6MonthPromo ? 6 : 4);
 
                         Rental rental = new()
                         {
@@ -1883,6 +1887,24 @@ namespace GuardeSoftwareAPI.Services.client
             SqlConnection connection,
             SqlTransaction transaction)
         {
+            return (await ResolveRentalAmountForMonthAsync(
+                rentalId,
+                effectiveDate,
+                fallbackAmount,
+                paymentMethodName,
+                connection,
+                transaction)).Amount;
+        }
+
+        // IncreaseComputed solo es true cuando el porcentaje se aplicó acá y subió el importe base.
+        private async Task<(decimal Amount, decimal BaseAmount, bool IncreaseComputed)> ResolveRentalAmountForMonthAsync(
+            int rentalId,
+            DateTime effectiveDate,
+            decimal fallbackAmount,
+            string? paymentMethodName,
+            SqlConnection connection,
+            SqlTransaction transaction)
+        {
             DateTime monthStart = new DateTime(effectiveDate.Year, effectiveDate.Month, 1);
             DateTime nextMonthStart = monthStart.AddMonths(1);
 
@@ -1919,7 +1941,7 @@ namespace GuardeSoftwareAPI.Services.client
                 && historyStartDate.Value >= monthStart
                 && historyStartDate.Value < nextMonthStart)
             {
-                return monthAmount;
+                return (monthAmount, monthAmount, false);
             }
 
             const string rentalQuery = @"
@@ -1934,7 +1956,7 @@ namespace GuardeSoftwareAPI.Services.client
                 rentalCommand.Parameters.Add(new SqlParameter("@rental_id", SqlDbType.Int) { Value = rentalId });
                 using var rentalReader = await rentalCommand.ExecuteReaderAsync(CommandBehavior.SingleRow);
                 if (!await rentalReader.ReadAsync())
-                    return monthAmount;
+                    return (monthAmount, monthAmount, false);
 
                 increaseAnchorDate = rentalReader.IsDBNull(0) ? null : rentalReader.GetDateTime(0);
                 priceLockEndDate = rentalReader.IsDBNull(1) ? null : rentalReader.GetDateTime(1);
@@ -1947,23 +1969,24 @@ namespace GuardeSoftwareAPI.Services.client
                 && priceLockEndDate.Value.Date > monthStart.Date;
 
             if (!isIncreaseMonth || isPriceLocked)
-                return monthAmount;
+                return (monthAmount, monthAmount, false);
 
-            decimal? percentage = await _daoMonthlyIncrease.GetIncreasePercentageForMonthAsync(
+            decimal percentage = (await _daoMonthlyIncrease.GetEffectiveIncreaseForMonthAsync(
                 monthStart,
                 connection,
-                transaction);
-            if (!percentage.HasValue || percentage.Value <= 0m)
-                return monthAmount;
+                transaction)).Percentage;
+            if (percentage <= 0m)
+                return (monthAmount, monthAmount, false);
 
             // Keep the same payment-method-specific rounding rule used by the
             // increase flow before calculating the daily proportional amount.
-            decimal targetAmount = monthAmount * (1m + percentage.Value / 100m);
-            return RoundRentAmountForPaymentMethod(
+            decimal targetAmount = monthAmount * (1m + percentage / 100m);
+            decimal increasedAmount = RoundRentAmountForPaymentMethod(
                 targetAmount,
                 paymentMethodName,
                 monthAmount,
-                percentage.Value);
+                percentage);
+            return (increasedAmount, monthAmount, increasedAmount > monthAmount);
         }
 
         private async Task RestoreNextMonthDebitForReturningClientAsync(
@@ -2041,13 +2064,14 @@ namespace GuardeSoftwareAPI.Services.client
             if (!shouldCreateFullDebit)
                 return;
 
-            decimal nextMonthRent = await GetRentalAmountForMonthAsync(
+            var resolvedRent = await ResolveRentalAmountForMonthAsync(
                 rentalId,
                 nextMonth,
                 fallbackRent,
                 paymentMethodName,
                 connection,
                 transaction);
+            decimal nextMonthRent = resolvedRent.Amount;
             if (nextMonthRent <= 0m)
                 return;
 
@@ -2063,6 +2087,61 @@ namespace GuardeSoftwareAPI.Services.client
                 Amount = nextMonthRent,
                 PaymentId = null
             }, connection, transaction);
+
+            // Si el aumento se calculó recién, se guarda junto con el débito repuesto.
+            if (resolvedRent.IncreaseComputed)
+                await SaveRestoredMonthIncreaseAsync(rentalId, nextMonth, nextMonthRent, connection, transaction);
+        }
+
+        private async Task SaveRestoredMonthIncreaseAsync(
+            int rentalId,
+            DateTime monthStart,
+            decimal amount,
+            SqlConnection connection,
+            SqlTransaction transaction)
+        {
+            DateTime nextMonthStart = monthStart.AddMonths(1);
+
+            await rentalAmountHistoryService.UpsertRentalAmountHistoryTransactionAsync(
+                rentalId, amount, monthStart, connection, transaction);
+
+            const string lowerLaterQuery = @"
+                SELECT CASE WHEN EXISTS (
+                    SELECT 1
+                    FROM rental_amount_history
+                    WHERE rental_id = @rental_id
+                      AND start_date >= @next_month_start
+                      AND amount < @amount
+                ) THEN 1 ELSE 0 END;";
+            using (var command = new SqlCommand(lowerLaterQuery, connection, transaction))
+            {
+                command.Parameters.Add(new SqlParameter("@rental_id", SqlDbType.Int) { Value = rentalId });
+                command.Parameters.Add(new SqlParameter("@next_month_start", SqlDbType.Date) { Value = nextMonthStart });
+                command.Parameters.Add(new SqlParameter("@amount", SqlDbType.Decimal) { Precision = 18, Scale = 2, Value = amount });
+                if (Convert.ToInt32(await command.ExecuteScalarAsync()) == 1)
+                    _logger.LogWarning(
+                        "Rental ID {RentalId}: hay un tramo posterior a {Month} con un importe menor al aumento guardado ({Amount}).",
+                        rentalId, monthStart.ToString("MM/yyyy", CultureInfo.InvariantCulture), amount);
+            }
+
+            // Mismo avance de ancla que el aumento aplicado por el job mensual.
+            const string anchorQuery = @"
+                UPDATE r
+                SET increase_anchor_date = DATEADD(month,
+                    CASE WHEN ISNULL(c.increase_frequency_months, 0) <= 0 THEN 3
+                         WHEN c.increase_frequency_months <= 2 THEN 1
+                         ELSE c.increase_frequency_months - 1 END,
+                    @month_start)
+                FROM rentals r
+                INNER JOIN clients c ON c.client_id = r.client_id
+                WHERE r.rental_id = @rental_id
+                  AND r.increase_anchor_date >= @month_start
+                  AND r.increase_anchor_date < @next_month_start;";
+            using var anchorCommand = new SqlCommand(anchorQuery, connection, transaction);
+            anchorCommand.Parameters.Add(new SqlParameter("@rental_id", SqlDbType.Int) { Value = rentalId });
+            anchorCommand.Parameters.Add(new SqlParameter("@month_start", SqlDbType.Date) { Value = monthStart });
+            anchorCommand.Parameters.Add(new SqlParameter("@next_month_start", SqlDbType.Date) { Value = nextMonthStart });
+            await anchorCommand.ExecuteNonQueryAsync();
         }
 
         private static async Task<bool> HasDebitWithConceptPrefixAsync(

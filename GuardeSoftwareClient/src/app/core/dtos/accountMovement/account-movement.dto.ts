@@ -17,3 +17,16 @@ export interface AccountMovementDTO {
   amount: number;
   paymentId?: number; // Es nullable en la BD
 }
+
+/** Impacto de borrar un movimiento (GET AccountMovement/{id}/delete-impact). */
+export interface MovementDeleteImpact {
+  movementId: number;
+  movementType: string;
+  concept: string;
+  amount: number;
+  isRentDebit: boolean;
+  isPlanned: boolean;
+  isPaymentCredit: boolean;
+  /** Parte del débito que ya cubren los pagos; al borrarlo queda a favor. */
+  coveredAmount: number;
+}

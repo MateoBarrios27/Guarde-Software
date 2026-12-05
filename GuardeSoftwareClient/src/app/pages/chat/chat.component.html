@@ -41,16 +41,16 @@
           </button>
         </div>
 
-        <label class="chat-search">
+        <div class="chat-search">
           <app-icon name="search" class="h-4 w-4"></app-icon>
-          <input type="search" placeholder="Nombre, email o teléfono" aria-label="Buscar conversaciones"
+          <input #conversationSearch class="g-search-field__input" type="search" placeholder="Nombre, email o teléfono" aria-label="Buscar conversaciones"
                  [value]="search()" (input)="onSearch($any($event.target).value)" />
           @if (search()) {
-            <button type="button" class="chat-search__clear" (click)="clearSearch()" aria-label="Limpiar búsqueda">
-              <app-icon name="x" class="h-3 w-3"></app-icon>
+            <button type="button" class="chat-search__clear" (click)="clearSearch(); conversationSearch.focus()" title="Limpiar búsqueda" aria-label="Limpiar búsqueda">
+              <app-icon name="Trash2" class="h-4 w-4" aria-hidden="true"></app-icon>
             </button>
           }
-        </label>
+        </div>
       </div>
 
       <div class="chat-list__scroll">

@@ -21,6 +21,7 @@ import { MonthlyIncreaseService } from '../../core/services/monthlyIncrease-serv
 import { MonthlyIncreaseSetting } from '../../core/models/monthly-increase-setting';
 import { CreateMonthlyIncreaseDto } from '../../core/dtos/monthlyIncrease/CreateMonthlyIncreaseDto';
 import { UpdateMonthlyIncreaseDto } from '../../core/dtos/monthlyIncrease/UpdateMonthlyIncreaseDto';
+import { MonthlyIncreaseDefaultDto } from '../../core/dtos/monthlyIncrease/MonthlyIncreaseDefaultDto';
 import { MonthlyInterestService } from '../../core/services/monthlyInterest-service/monthly-interest.service';
 import {
   CreateMonthlyInterestDto,
@@ -172,6 +173,10 @@ export class SettingsComponent implements OnInit {
   newIncrease: CreateMonthlyIncreaseDto = { effectiveDate: '', percentage: 0 };
   editingIncrease: MonthlyIncreaseSetting = { id: 0, effectiveDate: new Date(), percentage: 0 };
   originalIncreasePercentage: number = 0;
+  increaseDefault: MonthlyIncreaseDefaultDto | null = null;
+  increaseDefaultDraft: number | null = 10;
+  increaseDefaultLoadError = false;
+  isSavingIncreaseDefault = false;
 
   // --- Propiedades de Intereses por mora ---
   interestOverview: MonthlyInterestOverview | null = null;
@@ -237,10 +242,17 @@ export class SettingsComponent implements OnInit {
   newWarehouse: CreateWarehouseDto = { name: '', address: '' };
   editingWarehouse: Warehouse = { id: 0, name: '', address: ''};
 
+  /** El Observador consulta sólo estas secciones, sin crear, editar ni eliminar. */
+  private static readonly observerSections = ['depositos', 'medios-pago', 'locker-types'];
+  isObserver = false;
+
   ngOnInit(): void {
     const isAdmin = this.authService.isAdmin ? this.authService.isAdmin() : false; 
+    this.isObserver = this.authService.isObserver();
     
-    this.configSections = this.configSections.filter(section => !section.adminOnly || isAdmin);
+    this.configSections = this.configSections.filter(section => this.isObserver
+      ? SettingsComponent.observerSections.includes(section.id)
+      : !section.adminOnly || isAdmin);
 
     if (!this.configSections.some(s => s.id === this.activeSection)) {
       this.activeSection = this.configSections[0].id;
@@ -253,16 +265,19 @@ export class SettingsComponent implements OnInit {
       }
     });
 
-    this.loadUsers();
     this.loadPaymentMethods();
+    this.loadWarehouses();
+    this.loadLockerTypes();
+    if (this.isObserver) return;
+
+    this.loadUsers();
     this.loadUserTypes();
     this.loadBillingTypes();
     this.loadMonthlyIncreases();
+    this.loadIncreaseDefault();
     this.loadMonthlyInterests();
     this.loadConfigs();
     this.loadMassRecipients();
-    this.loadWarehouses();
-    this.loadLockerTypes();
   }
 
   // --- Métodos de Carga ---
@@ -675,6 +690,47 @@ export class SettingsComponent implements OnInit {
   }
 
   // --- Métodos de Aumentos Mensuales ---
+  loadIncreaseDefault(): void {
+    this.monthlyIncreaseService.getDefault().subscribe({
+      next: value => {
+        this.increaseDefault = value;
+        this.increaseDefaultDraft = value.percentage;
+        this.increaseDefaultLoadError = false;
+      },
+      error: err => {
+        console.error('Error al cargar el aumento predeterminado', err);
+        this.increaseDefault = null;
+        this.increaseDefaultDraft = null;
+        this.increaseDefaultLoadError = true;
+      },
+    });
+  }
+
+  saveIncreaseDefault(): void {
+    if (this.isSavingIncreaseDefault) return;
+    const percentage = this.increaseDefaultDraft;
+    if (typeof percentage !== 'number' || !Number.isFinite(percentage) || percentage < 0 || percentage > 100) {
+      Swal.fire('Datos inválidos', 'El porcentaje debe estar entre 0 y 100.', 'warning');
+      return;
+    }
+    this.isSavingIncreaseDefault = true;
+    this.monthlyIncreaseService.updateDefault(percentage).subscribe({
+      next: () => {
+        this.isSavingIncreaseDefault = false;
+        Swal.success('Aumento predeterminado guardado', 'Los cambios se guardaron correctamente.');
+        this.loadIncreaseDefault();
+      },
+      error: err => {
+        this.isSavingIncreaseDefault = false;
+        console.error('Error al guardar el aumento predeterminado', err);
+        const message = err?.status === 409
+          ? 'Falta aplicar la migración Update_Add_MonthlyIncreaseDefault.sql en la base de datos.'
+          : 'No se pudo guardar el aumento predeterminado.';
+        Swal.fire('No se pudo guardar', message, 'error');
+      },
+    });
+  }
+
   openCreateIncreaseModal(): void {
     const nextMonth = new Date();
     nextMonth.setMonth(nextMonth.getMonth() + 1);

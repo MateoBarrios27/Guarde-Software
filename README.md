@@ -7,6 +7,8 @@
 - Instrucciones obligatorias para agentes de código e IA:
   [`AGENTS.md`](AGENTS.md).
 - Pruebas de regresión financiera: `tests/PaymentWaterfall.Checks`.
+- Mapa local del código y consultas con Graphify:
+  [`tools/graphify/README.md`](tools/graphify/README.md).
 
 **Guarde Software** es un sistema desarrollado para [**Guarde Lo Que Quiera**](https://www.guardeloquequiera.net/), empresa líder en el alquiler de bauleras y servicios de almacenamiento seguro para particulares y empresas, ubicada en Munro, Buenos Aires. Este proyecto consiste en una **aplicación web integral** diseñada para optimizar la gestión de clientes, bauleras y transacciones.  
 

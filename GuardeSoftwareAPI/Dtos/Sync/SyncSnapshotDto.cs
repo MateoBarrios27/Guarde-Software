@@ -14,6 +14,7 @@ namespace GuardeSoftwareAPI.Dtos.Sync
         public decimal? PendingSurcharge { get; set; }
         public decimal? InterestAmount { get; set; }
         public string? LastGeneratedMonthYear { get; set; }
+        public bool? LastRentPending { get; set; }
         public string? Color { get; set; }
         public bool? Active { get; set; }
         public int? PreferredPaymentMethodId { get; set; }

@@ -174,7 +174,8 @@ namespace GuardeSoftwareAPI.Services.sync
                     ISNULL(step1.UI_CurrentRent, ISNULL(cr.CurrentRent, 0)) AS CurrentRent,
                     step1.UI_Balance                    AS Balance,
                     step1.UI_PreviousBalance            AS PreviousBalance,
-                    db.MonthYearDB                      AS LastGeneratedMonthYear,
+                    lastRentMonth.MonthYearDB           AS LastGeneratedMonthYear,
+                    CAST(ISNULL(lastRentMonth.Pending, 0) AS BIT) AS LastRentPending,
 
                     -- NextPaymentDay (same logic as GetTableClientsAsync)
                     CASE
@@ -285,6 +286,15 @@ namespace GuardeSoftwareAPI.Services.sync
                     ORDER BY cmb.id DESC
                 ) db
 
+                -- Último mes con alquiler debitado (pagado o no): inicio de un cobro nuevo.
+                OUTER APPLY (
+                    SELECT TOP 1 MonthYearDB = cmb.month_year,
+                        Pending = CASE WHEN ISNULL(cmb.unpaid_rent, 0) > 0 THEN 1 ELSE 0 END
+                    FROM client_month_balances cmb
+                    WHERE cmb.rental_id = r.rental_id AND ISNULL(cmb.monthly_debits, 0) > 0
+                    ORDER BY TRY_CONVERT(date, '01/' + cmb.month_year, 103) DESC
+                ) lastRentMonth
+
                 -- Raw previous balance and interest
                 OUTER APPLY (
                     SELECT
@@ -357,6 +367,7 @@ namespace GuardeSoftwareAPI.Services.sync
                     PendingSurcharge = row["PendingSurcharge"] != DBNull.Value ? Convert.ToDecimal(row["PendingSurcharge"]) : null,
                     InterestAmount = row["InterestAmount"] != DBNull.Value ? Convert.ToDecimal(row["InterestAmount"]) : null,
                     LastGeneratedMonthYear = row["LastGeneratedMonthYear"]?.ToString(),
+                    LastRentPending = row["LastRentPending"] != DBNull.Value ? Convert.ToBoolean(row["LastRentPending"]) : null,
                     Color = row["Color"]?.ToString(),
                     Active = row["Active"] != DBNull.Value ? Convert.ToBoolean(row["Active"]) : null,
                     PreferredPaymentMethodId = row["PreferredPaymentMethodId"] != DBNull.Value ? Convert.ToInt32(row["PreferredPaymentMethodId"]) : null,

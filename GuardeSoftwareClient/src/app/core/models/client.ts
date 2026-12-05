@@ -17,6 +17,9 @@ export interface Client{
     pendingSurcharge?: number;
     interestAmount?: number;
     lastGeneratedMonthYear?: string;
+    lastRentPending?: boolean;
+    /** Primer alquiler debitado con capital impago (MM/yyyy). */
+    firstOpenRentMonth?: string | null;
     nextPaymentDay?: Date | string | null;
     nextIncreaseDay?: Date | string | null;
     plannedPaymentAmount?: number;

@@ -1,3 +1,4 @@
+using GuardeSoftwareAPI.Middleware;
 using System.Threading.Tasks;
 using GuardeSoftwareAPI.Dtos.LockerType;
 using GuardeSoftwareAPI.Entities;
@@ -20,6 +21,7 @@ namespace GuardeSoftwareAPI.Controllers
         }
 
         [HttpGet]
+        [ObserverAccess]
         public async Task<ActionResult<List<LockerType>>> GetLockerTypes()
         {
             try

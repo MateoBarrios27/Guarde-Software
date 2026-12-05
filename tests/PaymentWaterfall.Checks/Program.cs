@@ -132,6 +132,7 @@ try
         CREATE TABLE payments(payment_id INT IDENTITY PRIMARY KEY, client_id INT, payment_method_id INT, payment_date DATETIME, amount DECIMAL(18,2));
         CREATE TABLE rental_amount_history(rental_amount_history_id INT IDENTITY PRIMARY KEY, rental_id INT, amount DECIMAL(18,2), start_date DATETIME, end_date DATETIME);
         CREATE TABLE monthly_increase_settings(increase_setting_id INT IDENTITY PRIMARY KEY, effective_date DATE NOT NULL UNIQUE, percentage DECIMAL(5,2) NOT NULL);
+        CREATE TABLE monthly_increase_default(id TINYINT NOT NULL PRIMARY KEY CHECK (id = 1), percentage DECIMAL(5,2) NOT NULL CHECK (percentage >= 0 AND percentage <= 100), updated_at DATETIME NOT NULL DEFAULT GETDATE());
         CREATE TABLE account_movements(movement_id INT IDENTITY PRIMARY KEY, rental_id INT, movement_date DATETIME, movement_type VARCHAR(10), concept VARCHAR(255), amount DECIMAL(18,2), payment_id INT NULL);
         CREATE TABLE client_month_balances(id INT IDENTITY PRIMARY KEY, rental_id INT, month_year VARCHAR(7), previous_balance DECIMAL(18,2), interests DECIMAL(18,2), monthly_debits DECIMAL(18,2), balance DECIMAL(18,2), paid DECIMAL(18,2), advanced_payment DECIMAL(18,2));
         CREATE TABLE lockers(locker_id INT PRIMARY KEY, identifier VARCHAR(30), rental_id INT, warehouse_id INT, locker_type_id INT, active BIT);
@@ -286,7 +287,7 @@ try
     Check(await Scalar("SELECT unpaid_rent FROM client_month_balances WHERE month_year='08/2026'") == 62000, "real payment: previous principal 62000");
     Check(await Scalar("SELECT SUM(unpaid_interests) FROM client_month_balances") == 48700, "real payment: interests untouched");
     Check(await Scalar("SELECT TOP 1 balance-paid-advanced_payment FROM client_month_balances ORDER BY id DESC") == 342700, "real payment: debt 342700");
-    Check(await Scalar("SELECT COUNT(*) FROM account_movements WHERE concept LIKE 'Alquiler Octubre%'") == 0, "prior principal payment does not project October rent");
+    Check(await Scalar("SELECT COUNT(*) FROM account_movements WHERE movement_type='DEBITO' AND concept LIKE 'Alquiler Octubre%'") == 0, "prior principal payment does not project October rent");
     var concept = (await db.ExecuteScalarAsync("SELECT concept FROM account_movements WHERE movement_type='CREDITO'"))?.ToString();
     Check(concept!.Contains("Alquiler Agosto 2026") && !concept.Contains("Interés"), "real payment description only names August principal");
     var clients = await new DaoClient(db).GetClients();
@@ -670,7 +671,7 @@ try
         balances, null!, historyService);
     await monthlyDebits.ApplyMonthlyDebitsAsync();
     Check(Convert.ToDecimal(await db.ExecuteScalarAsync(
-            "SELECT amount FROM account_movements WHERE rental_id=7 AND movement_date >= @month AND concept LIKE 'Alquiler %'",
+            "SELECT amount FROM account_movements WHERE rental_id=7 AND movement_date >= @month AND movement_type='DEBITO' AND concept LIKE 'Alquiler %'",
             [new SqlParameter("@month", automaticDebitMonth)])) == 110000m,
         "automatic monthly debit applies configured increase to fully unpaid missed plan");
     Check(Convert.ToDecimal(await db.ExecuteScalarAsync(
@@ -680,7 +681,7 @@ try
               "SELECT increase_anchor_date FROM rentals WHERE rental_id=7")).Date == automaticDebitMonth.AddMonths(3),
         "automatic increase creates new rent history and advances anchor by configured frequency");
     Check(Convert.ToDecimal(await db.ExecuteScalarAsync(
-            "SELECT amount FROM account_movements WHERE rental_id=8 AND movement_date >= @month AND concept LIKE 'Alquiler %'",
+            "SELECT amount FROM account_movements WHERE rental_id=8 AND movement_date >= @month AND movement_type='DEBITO' AND concept LIKE 'Alquiler %'",
             [new SqlParameter("@month", automaticDebitMonth)])) == 100000m &&
           Convert.ToInt32(await db.ExecuteScalarAsync(
               "SELECT COUNT(*) FROM rental_amount_history WHERE rental_id=8 AND start_date=@month",

@@ -29,8 +29,10 @@ namespace GuardeSoftwareAPI.Services.cash
 
             if (ivaItem != null)
             {
-                ivaItem.Depo = ivaValue; 
-                
+                ivaItem.Depo = ivaValue;
+                // El IVA calculado siempre es en pesos: no puede quedar como celda en dólares.
+                ivaItem.UsdDepo = null;
+
             }
 
             return items;
@@ -51,9 +53,14 @@ namespace GuardeSoftwareAPI.Services.cash
             return await _dao.GetAccountsAsync(month, year);
         }
 
-        public async Task UpdateAccountBalanceAsync(int id, decimal balance)
+        public async Task UpdateAccountBalanceAsync(int id, decimal balance, BalanceChangeActor? actor = null, string source = BalanceChangeSources.Edit)
         {
-            await _dao.UpdateAccountBalanceAsync(id, balance);
+            await _dao.UpdateAccountBalanceAsync(id, balance, actor, source);
+        }
+
+        public async Task<List<AccountBalanceHistoryDto>> GetAccountBalanceHistoryAsync(int month, int year, string? accountName, int take)
+        {
+            return await _dao.GetAccountBalanceHistoryAsync(month, year, accountName, Math.Clamp(take, 1, 500));
         }
 
         public async Task<MonthlyFinancialSummaryDto> GetMonthlySummaryAsync(int month, int year)
@@ -80,14 +87,14 @@ namespace GuardeSoftwareAPI.Services.cash
             };
         }
 
-        public async Task<int> CreateAccountAsync(FinancialAccountDto account, int month, int year)
+        public async Task<int> CreateAccountAsync(FinancialAccountDto account, int month, int year, BalanceChangeActor? actor = null)
         {
-            return await _dao.CreateAccountAsync(account, month, year);
+            return await _dao.CreateAccountAsync(account, month, year, actor);
         }
 
-        public async Task DeleteAccountAsync(int id)
+        public async Task DeleteAccountAsync(int id, BalanceChangeActor? actor = null)
         {
-            await _dao.DeleteAccountAsync(id);
+            await _dao.DeleteAccountAsync(id, actor);
         }
         
         public async Task UpdateItemsOrderAsync(List<CashItemOrderDto> itemsOrder)

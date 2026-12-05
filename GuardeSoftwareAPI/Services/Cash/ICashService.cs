@@ -7,10 +7,11 @@ namespace GuardeSoftwareAPI.Services.cash
         Task<int> UpsertItemAsync(CashFlowItemDto item, int month, int year);
         Task DeleteItemAsync(int id);
         Task<List<FinancialAccountDto>> GetAccountsAsync(int month, int year);
-        Task UpdateAccountBalanceAsync(int id, decimal balance);
+        Task UpdateAccountBalanceAsync(int id, decimal balance, BalanceChangeActor? actor = null, string source = BalanceChangeSources.Edit);
+        Task<List<AccountBalanceHistoryDto>> GetAccountBalanceHistoryAsync(int month, int year, string? accountName, int take);
         Task<MonthlyFinancialSummaryDto> GetMonthlySummaryAsync(int month, int year);
-        Task<int> CreateAccountAsync(FinancialAccountDto account, int month, int year);
-        Task DeleteAccountAsync(int id);
+        Task<int> CreateAccountAsync(FinancialAccountDto account, int month, int year, BalanceChangeActor? actor = null);
+        Task DeleteAccountAsync(int id, BalanceChangeActor? actor = null);
         Task UpdateItemsOrderAsync(List<CashItemOrderDto> itemsOrder);
         Task UpdateAccountsOrderAsync(List<AccountOrderDto> accountsOrder);
         Task<decimal> GetUsdRateAsync(int month, int year);

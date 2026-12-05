@@ -33,7 +33,9 @@ export class MovementStatisticsPopoverComponent implements OnChanges, OnDestroy 
   constructor(private service: AccountMovementService, overlay: Overlay,
     private cdr: ChangeDetectorRef, dataRefresh: DataRefreshService) {
     this.scrollStrategy = overlay.scrollStrategies.close();
-    this.refresh = dataRefresh.watch(['clients', 'finances']).subscribe(() => {
+    this.refresh = dataRefresh.watch(['clients', 'finances']).subscribe(event => {
+      // La actualización automática no cierra lo que se está leyendo.
+      if (event.background) return;
       this.close(); this.cdr.markForCheck();
     });
   }

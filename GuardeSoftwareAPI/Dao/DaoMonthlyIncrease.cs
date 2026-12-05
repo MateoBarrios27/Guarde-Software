@@ -1,4 +1,5 @@
 using GuardeSoftwareAPI.Entities;
+using GuardeSoftwareAPI.Utils;
 using Microsoft.Data.SqlClient;
 using System.Data;
 using System.Collections.Generic;
@@ -30,35 +31,82 @@ namespace GuardeSoftwareAPI.Dao
             return table.Rows.Count > 0 ? table.Rows[0] : null;
         }
 
-        /// <summary>
-        /// Obtains the increase percentage for a specific month, if defined.
-        /// </summary>
-        public async Task<decimal?> GetIncreasePercentageForMonthAsync(DateTime monthDate, SqlConnection connection, SqlTransaction? transaction = null)
+        // Toleran que monthly_increase_default no exista todavía (migración
+        // Update_Add_MonthlyIncreaseDefault.sql sin aplicar): en ese caso rige el 10 %.
+        private const string SelectEffectiveQuery = @"
+            IF OBJECT_ID(N'dbo.monthly_increase_default', N'U') IS NOT NULL
+                SELECT
+                    (SELECT percentage FROM monthly_increase_settings WHERE effective_date = @EffectiveDate) AS month_pct,
+                    (SELECT percentage FROM dbo.monthly_increase_default WHERE id = 1) AS default_pct
+            ELSE
+                SELECT
+                    (SELECT percentage FROM monthly_increase_settings WHERE effective_date = @EffectiveDate) AS month_pct,
+                    CAST(NULL AS DECIMAL(5, 2)) AS default_pct;";
+
+        private const string SelectDefaultQuery = @"
+            IF OBJECT_ID(N'dbo.monthly_increase_default', N'U') IS NOT NULL
+                SELECT percentage FROM dbo.monthly_increase_default WHERE id = 1;";
+
+        /// <summary>Porcentaje efectivo del mes (ver <see cref="IncreaseRule"/>).</summary>
+        public async Task<EffectiveIncrease> GetEffectiveIncreaseForMonthAsync(DateTime monthDate, SqlConnection connection, SqlTransaction? transaction = null)
         {
-            string query = "SELECT percentage FROM monthly_increase_settings WHERE effective_date = @EffectiveDate";
-            var firstDayOfMonth = new DateTime(monthDate.Year, monthDate.Month, 1);
-            
+            using var command = new SqlCommand(SelectEffectiveQuery, connection, transaction);
+            command.Parameters.Add(new SqlParameter("@EffectiveDate", SqlDbType.Date) { Value = new DateTime(monthDate.Year, monthDate.Month, 1) });
+            using var reader = await command.ExecuteReaderAsync();
+            await reader.ReadAsync();
+            return IncreaseRule.Resolve(
+                reader.IsDBNull(0) ? null : reader.GetDecimal(0),
+                reader.IsDBNull(1) ? null : reader.GetDecimal(1));
+        }
+
+        public async Task<EffectiveIncrease> GetEffectiveIncreaseForMonthAsync(DateTime monthDate)
+        {
+            using var connection = _accessDB.GetConnectionClose();
+            await connection.OpenAsync();
+            return await GetEffectiveIncreaseForMonthAsync(monthDate, connection);
+        }
+
+        /// <summary>Predeterminado guardado, o null si no hay fila o no existe la tabla.</summary>
+        public async Task<decimal?> GetStoredDefaultAsync()
+        {
+            object result = await _accessDB.ExecuteScalarAsync(SelectDefaultQuery);
+            return result != null && result != DBNull.Value ? Convert.ToDecimal(result) : null;
+        }
+
+        /// <summary>Predeterminado vigente (guardado o 10), dentro de una transacción abierta.</summary>
+        public async Task<decimal> GetDefaultPercentageAsync(SqlConnection connection, SqlTransaction transaction)
+        {
+            using var command = new SqlCommand(SelectDefaultQuery, connection, transaction);
+            object? result = await command.ExecuteScalarAsync();
+            return result != null && result != DBNull.Value ? Convert.ToDecimal(result) : IncreaseRule.DefaultPercentage;
+        }
+
+        public async Task UpsertDefaultAsync(decimal percentage)
+        {
+            const string query = @"
+                IF OBJECT_ID(N'dbo.monthly_increase_default', N'U') IS NULL
+                    SELECT 0
+                ELSE
+                BEGIN
+                    MERGE dbo.monthly_increase_default WITH (HOLDLOCK) AS target
+                    USING (SELECT CAST(1 AS TINYINT) AS id) AS source
+                        ON target.id = source.id
+                    WHEN MATCHED THEN
+                        UPDATE SET percentage = @Percentage, updated_at = GETDATE()
+                    WHEN NOT MATCHED THEN
+                        INSERT (id, percentage) VALUES (source.id, @Percentage);
+                    SELECT 1;
+                END";
+
             SqlParameter[] parameters = {
-                new SqlParameter("@EffectiveDate", SqlDbType.Date) { Value = firstDayOfMonth }
+                new SqlParameter("@Percentage", SqlDbType.Decimal) { Precision = 5, Scale = 2, Value = percentage }
             };
 
-            object result;
-            if (transaction != null)
+            object result = await _accessDB.ExecuteScalarAsync(query, parameters);
+            if (Convert.ToInt32(result) != 1)
             {
-                 using (var command = new SqlCommand(query, connection, transaction))
-                 {
-                    command.Parameters.AddRange(parameters);
-                    result = await command.ExecuteScalarAsync();
-                 }
+                throw new InvalidOperationException("Falta aplicar Update_Add_MonthlyIncreaseDefault.sql");
             }
-            else
-            {
-                // Este método (ExecuteScalarAsync) podria ser modificado en AccessDB para aceptar solo connection
-                // Por ahora, asumimos que AccessDB puede manejar una conexión abierta
-                result = await _accessDB.ExecuteScalarAsync(query, parameters); // Simplificación
-            }
-            
-            return (result != null && result != DBNull.Value) ? (decimal?)Convert.ToDecimal(result) : null;
         }
 
         /// <summary>

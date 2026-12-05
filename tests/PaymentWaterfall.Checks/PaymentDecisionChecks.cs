@@ -63,7 +63,7 @@ internal static class PaymentDecisionChecks
             dto.ExpectedPaymentStateToken=decision.ExpectedPaymentStateToken;
             await payments.CreatePaymentWithMovementAsync(dto);
         }
-        async Task<decimal> Rents() => await Scalar("SELECT COUNT(*) FROM account_movements WHERE rental_id=100 AND concept LIKE 'Alquiler%'");
+        async Task<decimal> Rents() => await Scalar("SELECT COUNT(*) FROM account_movements WHERE rental_id=100 AND movement_type='DEBITO' AND concept LIKE 'Alquiler%'");
         async Task<decimal> Net() => await Scalar("SELECT SUM(CASE WHEN movement_type='CREDITO' THEN amount ELSE -amount END) FROM account_movements WHERE rental_id=100");
         async Task CheckVisibleCredit(decimal amount, decimal? projectedCredit = null)
         {
@@ -273,6 +273,39 @@ internal static class PaymentDecisionChecks
         dto=await Dto(220); dto.IsAdvancePayment=true; dto.AdvanceMonths=2;
         await payments.CreatePaymentWithMovementAsync(dto);
         check(await Rents()==2 && await Net()==0,"future interest does not extend an exact selected advance by a month");
+        foreach (var months in new[] { 1, 2 })
+        {
+            await Reset(); await db.ExecuteCommandAsync("""
+                INSERT account_movements(rental_id,movement_date,movement_type,concept,amount)
+                VALUES(100,'2026-10-01','CREDITO','Pago anterior',100);
+                """); await balances.RebuildForRentalAsync(100);
+            dto=await Dto(100*months); dto.IsAdvancePayment=true; dto.AdvanceMonths=months;
+            await payments.CreatePaymentWithMovementAsync(dto);
+            check(await Rents()==1+months && await Net()==0
+                && await Scalar("SELECT COUNT(*) FROM account_movements WHERE rental_id=100 AND movement_type='DEBITO' AND concept='Alquiler Noviembre 2026'")==1,
+                $"advance of {months} month(s) over a settled month starts at the following month");
+            var expectedLines = new[] { "Alquiler Noviembre 2026", "Alquiler Diciembre 2026" }.Take(months).ToList();
+            check(dto.Concept==string.Join("; ", expectedLines.Select(line => line+": $ 100,00"))
+                && dto.ReceiptLines!.Select(line => line.Description).SequenceEqual(expectedLines),
+                $"stored concept lists each covered month without a prefix ({dto.Concept})");
+            var lastRent = months==1 ? "11/2026" : "12/2026";
+            var settled = (await new DaoClient(db).GetClients()).Select("client_id=100").Single();
+            var cachedSettled = (await new SyncService(db,payments,NullLogger<SyncService>.Instance).GetSnapshotAsync()).Clients.Single(c=>c.Id==100);
+            check(settled["last_generated_month_year"].ToString()==lastRent && cachedSettled.LastGeneratedMonthYear==lastRent,
+                "settled accounts expose their last debited rent month to the payment screens");
+        }
+        await Reset(); await db.ExecuteCommandAsync("""
+            INSERT account_movements(rental_id,movement_date,movement_type,concept,amount)
+            VALUES(100,'2026-10-01','CREDITO','Pago anterior',100),
+                  (100,'2026-11-01','DEBITO','Interés por mora de Octubre 2026',20);
+            """); await balances.RebuildForRentalAsync(100);
+        var owingInterest = (await new DaoClient(db).GetClients()).Select("client_id=100").Single();
+        check(owingInterest["last_generated_month_year"].ToString()=="10/2026" && !Convert.ToBoolean(owingInterest["last_rent_pending"]),
+            "a paid rent followed by pending interest is not reported as pending rent");
+        dto=await Dto(120); dto.IsAdvancePayment=true; dto.AdvanceMonths=1;
+        await payments.CreatePaymentWithMovementAsync(dto);
+        check(await Rents()==2 && await Net()==0,"advance with only interest owed covers the following month");
+
         await Reset(); dto=await Dto(100.01m); decision=await Consult(dto,"surplus");
         check(decision.Surplus==0.01m,"even one cent of excess requires a decision without an arbitrary tolerance");
         await Confirm(dto,decision,"credit_next_month");
@@ -282,6 +315,7 @@ internal static class PaymentDecisionChecks
         decision=await Consult(dto,"surplus");
         check(decision.Surplus==10,"commission is deducted exactly once in consultation");
         await Confirm(dto,decision,"credit_next_month"); check(await Net()==-90,"commission consultation agrees with the committed ledger");
+        check(dto.ReceiptLines!.Sum(line => line.Amount)==dto.Amount,"receipt lines add up to the collected amount with a surcharge");
         await Reset(); await db.ExecuteCommandAsync("UPDATE rentals SET pending_surcharge=10,pending_surcharge_period='2026-10-01',pending_surcharge_rent_base=100 WHERE rental_id=100");
         dto=await Dto(120); dto.SurchargeAction="immediate"; dto.SurchargeAmount=10;
         decision=await Consult(dto,"surplus");

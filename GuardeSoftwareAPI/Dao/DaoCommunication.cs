@@ -11,10 +11,12 @@ namespace GuardeSoftwareAPI.Dao
     public class CommunicationDao
     {
         private readonly AccessDB _accessDB;
+        private readonly DaoMonthlyIncrease _daoMonthlyIncrease;
 
         public CommunicationDao(AccessDB accessDB)
         {
             _accessDB = accessDB;
+            _daoMonthlyIncrease = new DaoMonthlyIncrease(_accessDB);
         }
 
         #region 1. Consultas Principales (Grid y Detalles)
@@ -1386,7 +1388,7 @@ namespace GuardeSoftwareAPI.Dao
 
         #region 4. Historial Cliente (Client Detail)
 
-        public async Task<List<ClientCommunicationDto>> GetCommunicationsByClientIdAsync(int clientId)
+        public async Task<List<ClientCommunicationDto>> GetCommunicationsByClientIdAsync(int clientId, bool excludeStatements = false)
         {
             var communications = new List<ClientCommunicationDto>();
             string query = @"
@@ -1400,12 +1402,19 @@ namespace GuardeSoftwareAPI.Dao
                 FROM dispatches d
                 JOIN communication_channel_content ccc ON d.comm_channel_content_id = ccc.comm_channel_content_id
                 JOIN communication_channels ch ON ccc.channel_id = ch.channel_id
+                JOIN communications c ON c.communication_id = ccc.communication_id
                 WHERE d.client_id = @ClientId
                   AND d.status = 'Exitoso'
                   AND ISNULL(d.is_test, 0) = 0
+                  AND (@ExcludeStatements = 0
+                       OR (ISNULL(c.is_account_statement, 0) = 0 AND ISNULL(c.is_next_month_statement, 0) = 0))
                 ORDER BY d.dispatch_date DESC;";
 
-            var parameters = new[] { new SqlParameter("@ClientId", clientId) };
+            var parameters = new[]
+            {
+                new SqlParameter("@ClientId", clientId),
+                new SqlParameter("@ExcludeStatements", SqlDbType.Bit) { Value = excludeStatements }
+            };
             DataTable table = await _accessDB.GetTableAsync("ClientCommunications", query, parameters);
 
             foreach (DataRow row in table.Rows)
@@ -1434,25 +1443,29 @@ namespace GuardeSoftwareAPI.Dao
 
         #region 4.1 Contenido de Dispatch Individual
 
-        public async Task<string?> GetDispatchContentAsync(int dispatchId)
+        public async Task<string?> GetDispatchContentAsync(int dispatchId, bool excludeStatements = false)
         {
-            string query;
-            int lookupId;
-
-            if (dispatchId < 0)
-            {
-                query = "SELECT sent_content FROM mass_recipient_dispatches WHERE dispatch_id = @Id";
-                lookupId = -dispatchId;
-            }
-            else
-            {
-                query = "SELECT sent_content FROM dispatches WHERE dispatch_id = @Id";
-                lookupId = dispatchId;
-            }
+            // Negative ids belong to external (mass) recipients.
+            string table = dispatchId < 0 ? "mass_recipient_dispatches" : "dispatches";
+            string query = $@"
+                SELECT d.sent_content
+                FROM {table} d
+                WHERE d.dispatch_id = @Id
+                  AND (@ExcludeStatements = 0 OR EXISTS (
+                      SELECT 1
+                      FROM communication_channel_content ccc
+                      JOIN communications c ON c.communication_id = ccc.communication_id
+                      WHERE ccc.comm_channel_content_id = d.comm_channel_content_id
+                        AND ISNULL(c.is_account_statement, 0) = 0
+                        AND ISNULL(c.is_next_month_statement, 0) = 0))";
 
             var result = await _accessDB.ExecuteScalarAsync(
                 query,
-                new[] { new SqlParameter("@Id", lookupId) });
+                new[]
+                {
+                    new SqlParameter("@Id", Math.Abs(dispatchId)),
+                    new SqlParameter("@ExcludeStatements", SqlDbType.Bit) { Value = excludeStatements }
+                });
             return result != null && result != DBNull.Value ? result.ToString() : null;
         }
 
@@ -1900,28 +1913,29 @@ OUTER APPLY (
 
                 data.Rent = projectedNextMonthRent;
                 data.RentIncreasePercentage = projectedRent.IncreasePercentage;
-                data.RentIncreasePercentageMissing = projectedRent.IncreasePercentageMissing;
+                data.RentIncreaseFromDefault = projectedRent.IncreaseFromDefault;
                 data.CurrentBalance = totalProjectedDebt > 0 ? totalProjectedDebt + paymentIdentifier : 0;
             }
 
             return data;
         }
 
-        private sealed record ProjectedRent(decimal Amount, decimal? IncreasePercentage, bool IncreasePercentageMissing);
+        private sealed record ProjectedRent(decimal Amount, decimal? IncreasePercentage, bool IncreaseFromDefault);
 
         /// <summary>
         /// Rent of the projected month for a client whose next-month balance does not exist yet.
-        /// The increase follows the Finanzas rule (see <see cref="RentIncreaseRule"/>): the percentage
-        /// configured for that month, rounded up to the payment method's unit. It is applied only when
-        /// the increase anchor is due, the price is not frozen, the client is not leaving (SE VA) and
-        /// the month has no amount already planned. A due increase without a configured percentage keeps
-        /// the current rent and is flagged; no percentage is assumed.
+        /// The increase follows the Finanzas rule (see <see cref="RentIncreaseRule"/>): the effective
+        /// percentage of that month (see <see cref="IncreaseRule"/>), rounded up to the payment method's
+        /// unit. It is applied only when the increase anchor is due, the price is not frozen, the client
+        /// is not leaving (SE VA) and the month has no amount already planned. An increase that comes
+        /// from the default percentage is flagged.
         /// </summary>
         private async Task<ProjectedRent> CalculateProjectedNextMonthRentAsync(int clientId, DateTime targetMonth)
         {
             decimal totalProjectedRent = 0;
             decimal? appliedPercentage = null;
-            bool percentageMissing = false;
+            bool increaseFromDefault = false;
+            EffectiveIncrease? increase = null;
             DateTime afterTargetMonth = targetMonth.AddMonths(1);
 
             // The amount in force during the target month; a history row that starts inside it was planned
@@ -1934,8 +1948,7 @@ OUTER APPLY (
                     r.increase_anchor_date AS NextIncreaseDate,
                     r.price_lock_end_date AS PriceLockEndDate,
                     ISNULL(c.departure_status, '') AS DepartureStatus,
-                    ISNULL(pm.name, '') AS PaymentMethodName,
-                    (SELECT percentage FROM monthly_increase_settings WHERE effective_date = @TargetMonth) AS ConfiguredPercentage
+                    ISNULL(pm.name, '') AS PaymentMethodName
                 FROM rentals r
                 JOIN clients c ON r.client_id = c.client_id
                 CROSS APPLY (
@@ -1976,20 +1989,17 @@ OUTER APPLY (
                     continue;
                 }
 
-                if (row["ConfiguredPercentage"] == DBNull.Value)
+                increase ??= await _daoMonthlyIncrease.GetEffectiveIncreaseForMonthAsync(targetMonth);
+                decimal increased = RentIncreaseRule.Apply(baseAmount, increase.Percentage, row["PaymentMethodName"].ToString());
+                if (increased > baseAmount)
                 {
-                    percentageMissing = true;
-                    totalProjectedRent += baseAmount;
-                    continue;
+                    appliedPercentage ??= increase.Percentage;
+                    increaseFromDefault = increase.FromDefault;
                 }
-
-                decimal percentage = Convert.ToDecimal(row["ConfiguredPercentage"]);
-                decimal increased = RentIncreaseRule.Apply(baseAmount, percentage, row["PaymentMethodName"].ToString());
-                if (increased > baseAmount) appliedPercentage ??= percentage;
                 totalProjectedRent += increased;
             }
 
-            return new ProjectedRent(totalProjectedRent, appliedPercentage, percentageMissing);
+            return new ProjectedRent(totalProjectedRent, appliedPercentage, increaseFromDefault);
         }
 
         private decimal RoundToNearest1000(decimal amount)

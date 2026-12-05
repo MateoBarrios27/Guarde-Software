@@ -167,13 +167,13 @@ namespace GuardeSoftwareAPI.Services.locker
             return lockersList;
         }
 
-        public async Task<bool> DeleteLocker(int id)
+        public async Task<bool> DeleteLocker(int id, bool requireUnassigned = false)
         {
             if (id <= 0)
                 throw new ArgumentException("Invalid Locker Id.");
 
 			Locker? previous = (await GetLockerListById(id)).FirstOrDefault();
-			if (await daoLocker.DeleteLocker(id))
+			if (await daoLocker.DeleteLocker(id, requireUnassigned))
 			{
 				await _activityLogService.TryCreateActivityLogAsync(new ActivityLog
 				{
@@ -228,7 +228,7 @@ namespace GuardeSoftwareAPI.Services.locker
             };
 
 			Locker? previous = (await GetLockerListById(Id)).FirstOrDefault();
-			bool updated = await ProcessLockerUnassignmentIfAvailableAsync(Id, dto.Status, Locker);
+			bool updated = await ProcessLockerUnassignmentIfAvailableAsync(Id, dto.Status, Locker, dto.ExpectedStatus, dto.ExpectedRentalId);
 			if (updated)
 			{
 				await _activityLogService.TryCreateActivityLogAsync(new ActivityLog
@@ -265,96 +265,60 @@ namespace GuardeSoftwareAPI.Services.locker
 			return updated;
         }
 
-        private async Task<bool> ProcessLockerUnassignmentIfAvailableAsync(int lockerId, string newStatus, Locker? fullLockerUpdate)
+        private async Task<bool> ProcessLockerUnassignmentIfAvailableAsync(
+            int lockerId, string newStatus, Locker? fullLockerUpdate,
+            string? expectedStatus = null, int? expectedRentalId = null)
         {
-            DataTable existingDt = await daoLocker.GetLockerById(lockerId);
-            if (existingDt.Rows.Count == 0)
-                return false;
+            using var connection = _accessDB.GetConnectionClose();
+            await connection.OpenAsync();
+            using var transaction = connection.BeginTransaction();
+            var assignment = await daoLocker.GetAssignmentForUpdateAsync(lockerId, connection, transaction);
+            if (assignment == null) return false;
 
-            DataRow existing = existingDt.Rows[0];
-            int? existingRentalId = existing["rental_id"] != DBNull.Value ? Convert.ToInt32(existing["rental_id"]) : null;
-            bool isFreeSpace = existing["is_free_space"] != DBNull.Value && Convert.ToBoolean(existing["is_free_space"]);
+            var (rentalId, isFreeSpace, currentStatus) = assignment.Value;
+            if (expectedStatus != null && (currentStatus != expectedStatus || rentalId != expectedRentalId))
+                throw new InvalidOperationException("Cambió el estado o la ocupación de esta baulera. Volvé a abrirla antes de guardar.");
 
-            // Un espacio libre puede tener varios clientes asignados. Marcarlo como
-            // OCUPADO sólo debe impedir nuevas asignaciones; no debe eliminar las
-            // filas existentes de rental_lockers ni cerrar su historial.
-            // Las bauleras normales sí se desasignan al volver a DISPONIBLE.
-            bool changesToMultiClient = fullLockerUpdate?.IsFreeSpace == true;
-            bool needsUnassignment = !isFreeSpace
-                && existingRentalId.HasValue
-                && !changesToMultiClient
+            // Los espacios compartidos conservan sus clientes al cambiar de estado.
+            bool releasesIndividual = !isFreeSpace && rentalId.HasValue && fullLockerUpdate?.IsFreeSpace != true
                 && newStatus.Equals("DISPONIBLE", StringComparison.OrdinalIgnoreCase);
-
-            if (needsUnassignment)
-            {
-                using var connection = _accessDB.GetConnectionClose();
-                await connection.OpenAsync();
-                using var transaction = connection.BeginTransaction();
-                try
-                {
-                    // Baulera normal: comportamiento original.
-                    if (fullLockerUpdate != null)
-                    {
-                        fullLockerUpdate.Status = "DISPONIBLE";
-                        await daoLocker.UpdateLockerTransactionAsync(fullLockerUpdate, true, connection, transaction);
-                    }
-                    else
-                    {
-                        await daoLocker.UnassignLockersFromRentalTransactionAsync(existingRentalId!.Value, [lockerId], connection, transaction);
-                    }
-
-                    var daoRental = new DaoRental(_accessDB);
-                    var daoClient = new DaoClient(_accessDB);
-                    DataTable rentalDt = await daoRental.GetRentalById(existingRentalId!.Value);
-                    if (rentalDt.Rows.Count > 0)
-                    {
-                        int clientId = Convert.ToInt32(rentalDt.Rows[0]["client_id"]);
-                        await daoClient.CloseLockerHistoryTransactionAsync(clientId, [lockerId], connection, transaction);
-                    }
-
-                    var remainingLockerIds = await daoLocker.GetLockerIdsByRentalIdTransactionAsync(existingRentalId!.Value, connection, transaction);
-                    decimal newContractedM3 = await daoLocker.CalculateTotalM3ForLockersAsync(remainingLockerIds, connection, transaction);
-                    await daoRental.UpdateContractedM3TransactionAsync(existingRentalId!.Value, newContractedM3, connection, transaction);
-
-                    var cmbService = new GuardeSoftwareAPI.Services.clientMonthBalance.ClientMonthBalanceService(_accessDB);
-                    await cmbService.RebuildForRentalTransactionAsync(existingRentalId!.Value, connection, transaction);
-
-                    await transaction.CommitAsync();
-                    return true;
-                }
-                catch
-                {
-                    await transaction.RollbackAsync();
-                    throw;
-                }
-            }
-            else
+            bool updated;
+            if (releasesIndividual && rentalId is int activeRentalId)
             {
                 if (fullLockerUpdate != null)
                 {
-                    using var connection = _accessDB.GetConnectionClose();
-                    await connection.OpenAsync();
-                    using var transaction = connection.BeginTransaction();
-                    try
-                    {
-                        bool updated = await daoLocker.UpdateLockerPreservingAssignmentsTransactionAsync(
-                            fullLockerUpdate,
-                            connection,
-                            transaction);
-                        await transaction.CommitAsync();
-                        return updated;
-                    }
-                    catch
-                    {
-                        await transaction.RollbackAsync();
-                        throw;
-                    }
+                    fullLockerUpdate.Status = "DISPONIBLE";
+                    await daoLocker.UpdateLockerTransactionAsync(fullLockerUpdate, true, connection, transaction);
                 }
                 else
                 {
-                    return await daoLocker.UpdateLockerStatus(lockerId, newStatus);
+                    await daoLocker.UnassignLockersFromRentalTransactionAsync(activeRentalId, [lockerId], connection, transaction);
                 }
+
+                var daoRental = new DaoRental(_accessDB);
+                var daoClient = new DaoClient(_accessDB);
+                using var clientQuery = new SqlCommand("SELECT client_id FROM rentals WHERE rental_id = @RentalId", connection, transaction);
+                clientQuery.Parameters.Add("@RentalId", SqlDbType.Int).Value = activeRentalId;
+                if (await clientQuery.ExecuteScalarAsync() is int clientId)
+                    await daoClient.CloseLockerHistoryTransactionAsync(clientId, [lockerId], connection, transaction);
+
+                var remaining = await daoLocker.GetLockerIdsByRentalIdTransactionAsync(activeRentalId, connection, transaction);
+                decimal m3 = await daoLocker.CalculateTotalM3ForLockersAsync(remaining, connection, transaction);
+                await daoRental.UpdateContractedM3TransactionAsync(activeRentalId, m3, connection, transaction);
+
+                var balances = new GuardeSoftwareAPI.Services.clientMonthBalance.ClientMonthBalanceService(_accessDB);
+                await balances.RebuildForRentalTransactionAsync(activeRentalId, connection, transaction);
+                updated = true;
             }
+            else
+            {
+                updated = fullLockerUpdate != null
+                    ? await daoLocker.UpdateLockerPreservingAssignmentsTransactionAsync(fullLockerUpdate, connection, transaction)
+                    : await daoLocker.UpdateLockerStatusTransactionAsync(lockerId, newStatus, connection, transaction);
+            }
+
+            await transaction.CommitAsync();
+            return updated;
         }
 
         private static List<LockerClientSummary> DeserializeLockerClients(string? json)

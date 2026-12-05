@@ -205,6 +205,28 @@ internal static class ReactivationChecks
         catch (InvalidOperationException) { decisionRejected = true; }
         check(decisionRejected && await Net(100) == 100000,
             "nonzero balance requires an explicit decision even for a direct API request");
+
+        await Reset();
+        await db.ExecuteCommandAsync("UPDATE clients SET increase_frequency_months=6, is_six_month_promotion=1 WHERE client_id=100");
+        var withoutPromo = Request(await service.GetReactivationContextAsync(100), "keep");
+        withoutPromo.LegacyNextIncreaseDate = month.AddMonths(-6);
+        await service.ReactivateClientAsync(100, withoutPromo);
+        active = await ActiveRental();
+        check(await Scalar("SELECT increase_frequency_months FROM clients WHERE client_id=100") == 4 &&
+            await Scalar("SELECT is_six_month_promotion FROM clients WHERE client_id=100") == 0,
+            "reactivation without promo drops the previous six month promotion and frequency");
+        // Misma regla del alta sobre la fecha argentina de hoy: desde el día 21 se cuenta desde el mes siguiente.
+        check(Convert.ToDateTime(await db.ExecuteScalarAsync($"SELECT increase_anchor_date FROM rentals WHERE rental_id={active}")) ==
+            month.AddMonths(today.Day > 20 ? 4 : 3),
+            "reactivation restarts the increase anchor as a new client");
+        var daysInMonth = DateTime.DaysInMonth(today.Year, today.Month);
+        var proportional = today.Day < 10 ? 0m
+            : Math.Round(100000m / daysInMonth * (daysInMonth - today.Day) / 1000m, MidpointRounding.AwayFromZero) * 1000m;
+        check(await Scalar($"SELECT COUNT(*) FROM rental_amount_history WHERE rental_id={active}") == 1 &&
+            await Scalar($"SELECT amount FROM rental_amount_history WHERE rental_id={active}") == 100000 &&
+            await Scalar($"SELECT COUNT(*) FROM account_movements WHERE rental_id={active} AND concept NOT LIKE '%Proporcional%' AND amount=100000") == 1 &&
+            await Net(active) == 100000 + proportional,
+            "reactivation charges the requested rent without applying any increase");
     }
 }
 

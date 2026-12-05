@@ -1,0 +1,4 @@
+# Query defaults; callers can pass --budget / --depth explicitly.
+query_budget=2000
+query_depth=2
+viz_node_limit=5000

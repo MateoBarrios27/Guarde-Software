@@ -1,5 +1,6 @@
 using GuardeSoftwareAPI.Dtos.BillingType;
 using GuardeSoftwareAPI.Services.billingType;
+using GuardeSoftwareAPI.Middleware;
 using Microsoft.AspNetCore.Authorization;
 using Microsoft.AspNetCore.Mvc;
 using Microsoft.Extensions.Logging;
@@ -23,6 +24,7 @@ namespace GuardeSoftwareAPI.Controllers
         }
 
         [HttpGet]
+        [ObserverAccess]
         public async Task<IActionResult> GetBillingTypes()
         {
             try

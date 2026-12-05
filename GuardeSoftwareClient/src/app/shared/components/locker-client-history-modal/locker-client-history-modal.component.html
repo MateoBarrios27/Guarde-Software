@@ -37,9 +37,13 @@
       <div class="history-main" [attr.aria-busy]="loading">
         <div class="history-toolbar">
           <div><h3>Ocupaciones</h3><p>Más recientes primero</p></div>
-          <div class="history-search" *ngIf="history.length > 0 && !loading && !error">
+          <div class="g-search-field history-search" *ngIf="history.length > 0 && !loading && !error">
             <app-icon name="search" class="h-4 w-4" aria-hidden="true"></app-icon>
-            <input type="search" [(ngModel)]="search" aria-label="Buscar cliente en el historial" placeholder="Buscar cliente o ID de pago" />
+            <input #historySearch class="g-search-field__input" type="search" [(ngModel)]="search" aria-label="Buscar cliente en el historial" [placeholder]="observerView ? 'Buscar cliente' : 'Buscar cliente o ID de pago'" />
+            <button *ngIf="search" type="button" class="g-search-field__clear"
+                    (click)="search = ''; historySearch.focus()" title="Limpiar búsqueda" aria-label="Limpiar búsqueda">
+              <app-icon name="Trash2" class="h-4 w-4" aria-hidden="true"></app-icon>
+            </button>
           </div>
         </div>
 
@@ -56,7 +60,7 @@
               <div class="history-entry-heading">
                 <div class="history-client">
                   <h4>{{ item.clientName }}</h4>
-                  <p *ngIf="item.paymentIdentifier !== null">ID de pago {{ item.paymentIdentifier | number:'1.0-2':'es-AR' }}</p>
+                  <p *ngIf="!observerView && item.paymentIdentifier !== null">ID de pago {{ item.paymentIdentifier | number:'1.0-2':'es-AR' }}</p>
                 </div>
                 <span class="history-status" [class.history-status-active]="item.endDate === null">{{ item.endDate === null ? 'Activo' : 'Finalizado' }}</span>
               </div>
@@ -71,7 +75,7 @@
             <div class="history-state">
               <app-icon name="clock-clockwise" class="h-7 w-7"></app-icon>
               <h4>{{ search.trim() ? 'Sin coincidencias' : 'Sin ocupaciones registradas' }}</h4>
-              <p>{{ search.trim() ? 'Probá con otro nombre o identificador de pago.' : 'Esta baulera todavía no tiene un historial de clientes registrado.' }}</p>
+              <p>{{ search.trim() ? (observerView ? 'Probá con otro nombre.' : 'Probá con otro nombre o identificador de pago.') : 'Esta baulera todavía no tiene un historial de clientes registrado.' }}</p>
             </div>
           </ng-template>
         </ng-container>

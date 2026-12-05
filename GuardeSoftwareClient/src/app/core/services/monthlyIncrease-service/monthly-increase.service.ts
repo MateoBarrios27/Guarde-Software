@@ -5,6 +5,8 @@ import { environment } from '../../../../environments/environments';
 import { MonthlyIncreaseSetting } from '../../models/monthly-increase-setting';
 import { CreateMonthlyIncreaseDto } from '../../dtos/monthlyIncrease/CreateMonthlyIncreaseDto';
 import { UpdateMonthlyIncreaseDto } from '../../dtos/monthlyIncrease/UpdateMonthlyIncreaseDto';
+import { MonthlyIncreaseDefaultDto } from '../../dtos/monthlyIncrease/MonthlyIncreaseDefaultDto';
+import { EffectiveMonthlyIncreaseDto } from '../../dtos/monthlyIncrease/EffectiveMonthlyIncreaseDto';
 import { DataRefreshService } from '../data-refresh-service/data-refresh.service';
 
 @Injectable({
@@ -36,15 +38,18 @@ export class MonthlyIncreaseService {
     );
   }
 
-  getPercentageForMonth(year: number, month: number): Observable<number | null> {
+  getEffectiveForMonth(year: number, month: number): Observable<EffectiveMonthlyIncreaseDto> {
     const monthKey = `${year}-${String(month).padStart(2, '0')}`;
-    return this.http.get<{ effectiveDate: string; percentage: number }[]>(this.apiUrl).pipe(
-      map(settings => {
-        // A configured month is a calendar period, not a timestamp in the browser's timezone.
-        const setting = settings.find(item => item.effectiveDate?.slice(0, 7) === monthKey);
-        const percentage = Number(setting?.percentage);
-        return setting && Number.isFinite(percentage) && percentage >= 0 ? percentage : null;
-      })
+    return this.http.get<EffectiveMonthlyIncreaseDto>(`${this.apiUrl}/effective/${monthKey}`);
+  }
+
+  getDefault(): Observable<MonthlyIncreaseDefaultDto> {
+    return this.http.get<MonthlyIncreaseDefaultDto>(`${this.apiUrl}/default`);
+  }
+
+  updateDefault(percentage: number): Observable<void> {
+    return this.http.put<void>(`${this.apiUrl}/default`, { percentage }).pipe(
+      tap(() => this.dataRefresh.notify('catalog')),
     );
   }
 

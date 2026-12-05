@@ -19,6 +19,7 @@ namespace GuardeSoftwareAPI.Services.client
         Task<ClientProjectedNextMonthResultDto> GetProjectedNextMonthAsync(CancellationToken cancellationToken = default);
         Task<List<string>> GetClientRecipientNamesAsync();
         Task<List<string>> SearchClientNamesAsync(string query);
+        Task UpdateAssignedLockersAsync(int clientId, GuardeSoftwareAPI.Dtos.Observer.UpdateObserverLockersRequest request, int userId);
         Task<bool> UpdateClientAsync(int id, CreateClientDTO dto);
         Task<bool> DeactivateClientAsync(int clientId);
         Task ApplyDepartureActionAsync(int clientId, ClientDepartureActionDto request);

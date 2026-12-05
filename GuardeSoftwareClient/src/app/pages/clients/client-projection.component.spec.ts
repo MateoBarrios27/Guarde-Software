@@ -36,7 +36,7 @@ const projection = (): ClientProjectedNextMonthResult => ({
   items: [
     projected(1, -20, { increasePercentage: 6.7 }),
     projected(2, -300, { previousBalance: 0, interestAmount: 0 }),
-    projected(3, 10, { previousBalance: 50, statementTotal: 0, increasePercentageMissing: true }),
+    projected(3, 10, { previousBalance: 50, statementTotal: 0, increasePercentage: 10, increaseFromDefault: true }),
   ],
 });
 
@@ -124,7 +124,7 @@ describe('Clients projected next month', () => {
     expect(host().querySelector('.client-projection-banner')?.textContent).toContain('1 sin proyección');
   });
 
-  it('explains an increase included in the rent and flags a due increase that has no configured percentage', async () => {
+  it('explains an increase included in the rent and tells when it is the default percentage', async () => {
     const hints = (row: number) => Array.from(host().querySelectorAll(`#client-row-${row} td[title]`))
       .map(td => td.getAttribute('title') ?? '').filter(Boolean);
 
@@ -135,8 +135,8 @@ describe('Clients projected next month', () => {
 
     expect(hints(1).some(text => text.includes('aumento del 6,7 %') && text.includes('hacia arriba'))).toBeTrue();
     expect(hints(2).some(text => text.includes('aumento'))).toBeFalse();
-    expect(hints(3).some(text => text.includes('no hay porcentaje configurado'))).toBeTrue();
-    expect(host().querySelector('.client-projection-banner')?.textContent).toContain('1 con aumento sin porcentaje');
+    expect(hints(3).some(text => text.includes('aumento predeterminado del 10 %') && text.includes('hacia arriba'))).toBeTrue();
+    expect(host().querySelector('.client-projection-banner')?.textContent).toContain('1 con aumento predeterminado');
   });
 
   it('sorts the loaded rows by projected balance without asking the server again', async () => {
@@ -182,6 +182,58 @@ describe('Clients projected next month', () => {
     refresh$.next({ domains: ['finances'], sourceRoute: null, emittedAt: Date.now() });
     await settle();
     expect(getProjectedNextMonth).toHaveBeenCalledTimes(2);
+  });
+
+  it('refreshes in the background keeping rows and projection on screen', async () => {
+    toggle().click();
+    await settle();
+    const rows = new Subject<{ items: TableClient[]; totalCount: number }>();
+    const calculation = new Subject<ClientProjectedNextMonthResult>();
+    getTableClients.and.returnValue(rows);
+    getProjectedNextMonth.and.returnValue(calculation);
+    const expectNoSkeleton = () => {
+      expect(component.isLoading).toBeFalse();
+      expect(component.projectionLoading).toBeFalse();
+      expect(host().querySelectorAll('.skeleton-pulse').length).toBe(0);
+      expect(cells(1)).toContain('$ -20,00');
+    };
+
+    const rowBalance = () => component.clientes.find(client => client.id === 1)?.balance;
+
+    refresh$.next({ domains: ['clients', 'finances'], sourceRoute: null, emittedAt: Date.now(), background: true });
+    await settle();
+    expectNoSkeleton();
+    expect(getProjectedNextMonth).toHaveBeenCalledTimes(2);
+
+    // New rows are not shown next to the previous projection.
+    rows.next({ items: [tableClient(1, 1.01, -999)], totalCount: 1 });
+    rows.complete();
+    await settle();
+    expectNoSkeleton();
+    expect(rowBalance()).toBe(-100);
+
+    calculation.next({ ...projection(), items: [projected(1, -25)] });
+    calculation.complete();
+    await settle();
+    await settle(); // both reads resolve together a few microtasks later: render once more
+    expect(rowBalance()).toBe(-999);
+    expect(cells(1)).toContain('$ -25,00');
+  });
+
+  it('keeps rows and projection untouched when the background refresh fails', async () => {
+    toggle().click();
+    await settle();
+    getTableClients.and.returnValue(of({ items: [tableClient(1, 1.01, -999)], totalCount: 1 }));
+    getProjectedNextMonth.and.returnValue(throwError(() => new Error('boom')));
+    spyOn(console, 'error');
+
+    refresh$.next({ domains: ['clients'], sourceRoute: null, emittedAt: Date.now(), background: true });
+    await settle();
+
+    expect(component.isLoading).toBeFalse();
+    expect(component.projectionError).toBeFalse();
+    expect(component.clientes.find(client => client.id === 1)?.balance).toBe(-100);
+    expect(cells(1)).toContain('$ -20,00');
   });
 
   it('keeps a failed calculation visible with a retry, never showing current figures as projected', async () => {

@@ -112,7 +112,8 @@
   gap: 0.4rem;
 }
 
-.activity-field span {
+.activity-field span,
+.activity-field > label {
   color: #475569;
   font-size: 0.6875rem;
   font-weight: 800;

@@ -186,7 +186,7 @@
       <div class="finance-controls-row">
         <div class="finance-search">
           <app-icon name="search" class="finance-search-icon" aria-hidden="true"></app-icon>
-          <input
+          <input #paymentHistorySearch
             type="text"
             [(ngModel)]="searchPayment"
             (input)="filterPayments()"
@@ -194,7 +194,7 @@
             aria-label="Buscar pagos por cliente o identificador"
             class="finance-field finance-search-input"
           />
-          <button *ngIf="searchPayment" type="button" (click)="clearSearch()"
+          <button *ngIf="searchPayment" type="button" (click)="clearSearch(); paymentHistorySearch.focus()"
                   class="finance-search-clear" title="Limpiar búsqueda" aria-label="Limpiar búsqueda">
             <app-icon name="Trash2" class="h-4 w-4"></app-icon>
           </button>
@@ -562,14 +562,18 @@
           </span>
         </div>
 
-        <div class="relative mb-3 shrink-0">
+        <div class="g-search-field relative mb-3 shrink-0">
           <app-icon name="search" class="absolute left-3 top-1/2 -translate-y-1/2 text-gray-400 h-4 w-4 pointer-events-none"></app-icon>
-          <input
+          <input #registrationSearch aria-label="Buscar cliente para registrar un pago"
             type="text"
             [(ngModel)]="searchClient"
             placeholder="Buscar por nombre o ID..."
-            class="pl-9 pr-3 py-2 w-full bg-white border border-gray-200 rounded-xl text-xs text-gray-800 font-medium focus:border-indigo-500 focus:ring-2 focus:ring-indigo-500/10 transition-all outline-none shadow-2xs"
+            class="g-search-field__input pl-9 py-2 w-full bg-white border border-gray-200 rounded-xl text-xs text-gray-800 font-medium focus:border-indigo-500 focus:ring-2 focus:ring-indigo-500/10 transition-all outline-none shadow-2xs"
           />
+          <button *ngIf="searchClient" type="button" class="g-search-field__clear"
+                  (click)="searchClient = ''; registrationSearch.focus()" title="Limpiar búsqueda" aria-label="Limpiar búsqueda">
+            <app-icon name="Trash2" class="h-4 w-4" aria-hidden="true"></app-icon>
+          </button>
         </div>
 
         <div class="payment-client-list overflow-y-auto space-y-2 pr-1 flex-1 min-h-0 custom-scrollbar">
@@ -861,21 +865,25 @@
             </div>
 
             <div class="sm:border-l sm:pl-4 border-gray-200/60 flex flex-col justify-center">
-              <label class="flex items-center gap-2.5 select-none w-fit mb-2" [class.cursor-pointer]="!hasSelectedPlannedPayment" [class.opacity-60]="hasSelectedPlannedPayment">
+              <label class="flex items-center gap-2.5 select-none w-fit mb-2 cursor-pointer">
                 <input
                   type="checkbox"
                   [(ngModel)]="paymentDto.isAdvancePayment"
                   (change)="onAdvancePaymentToggle()"
-                  [disabled]="hasSelectedPlannedPayment"
-                  class="h-4 w-4 text-indigo-600 focus:ring-indigo-500 border-gray-300 rounded transition-all cursor-pointer disabled:cursor-not-allowed"
+                  class="h-4 w-4 text-indigo-600 focus:ring-indigo-500 border-gray-300 rounded transition-all cursor-pointer"
                 />
                 <span class="text-xs font-bold text-gray-700">Pago adelantado</span>
-                <span *ngIf="hasSelectedPlannedPayment" class="text-[10px] font-semibold text-violet-700">No disponible con pago planificado</span>
               </label>
               <div *ngIf="paymentDto.isAdvancePayment" class="flex items-center border border-gray-200 rounded-xl overflow-hidden bg-white w-fit shadow-2xs focus-within:ring-2 focus-within:ring-indigo-500/10 focus-within:border-indigo-500 transition-all animate-fade-in">
                 <span class="px-3 py-1.5 text-[11px] font-semibold text-gray-500 select-none bg-gray-50 border-r border-gray-200">Meses a cubrir</span>
                 <input type="number" min="1" step="1" [(ngModel)]="paymentDto.advanceMonths" (ngModelChange)="onAdvanceMonthsChange()" class="w-16 px-2.5 py-1.5 focus:outline-none text-gray-900 text-xs font-bold tabular-nums text-center" placeholder="1" />
               </div>
+              <p *ngIf="paymentDto.isAdvancePayment && hasSelectedPlannedPayment" class="mt-1.5 text-[11px] font-semibold text-violet-700">
+                Los meses ya planificados cuentan dentro del adelanto.
+              </p>
+              <p *ngIf="paymentDto.isAdvancePayment && advanceCreditApplied > 0" class="mt-1.5 text-[11px] font-semibold text-emerald-700">
+                Se descuentan $ {{ advanceCreditApplied | number:'1.2-2' }} a favor del cliente.
+              </p>
             </div>
           </div>
 

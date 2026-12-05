@@ -118,7 +118,8 @@ export class SyncService {
     this.storageSubject.next(null);
     this.timestampSubject.next(snapshot.generatedAt);
     this.lastRefresh = Date.parse(snapshot.generatedAt);
-    this.dataRefresh.notify(['clients', 'finances', 'catalog'], null);
+    // Se repite cada 5 minutos: no debe interrumpir lo que se está viendo.
+    this.dataRefresh.notify(['clients', 'finances', 'catalog'], null, { background: true });
   }
   async refreshPendingCount(): Promise<void> {
     const payments = (await this.idb.getPendingPayments()).sort((a, b) => a.date.localeCompare(b.date) || a.createdAt.localeCompare(b.createdAt));

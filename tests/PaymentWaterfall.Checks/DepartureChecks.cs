@@ -136,6 +136,82 @@ internal static class DepartureChecks
         check(rolledBack && await Scalar("SELECT amount FROM account_movements WHERE rental_id=90") == 123456 &&
               await db.ExecuteScalarAsync("SELECT departure_status FROM clients WHERE client_id=90") == DBNull.Value,
             "departure rolls back debit, balance and status when audit persistence fails");
+        ((DepartureActivityStub)(object)activity).RejectTransaction = false;
+
+        // Reposición del débito de un mes de aumento: siempre sobre el mes siguiente, sin débitos del actual.
+        var next = month.AddMonths(1);
+        async Task SetIncrease(decimal percentage) => await db.ExecuteCommandAsync("""
+            DELETE monthly_increase_settings WHERE effective_date=@month;
+            INSERT monthly_increase_settings(effective_date, percentage) VALUES(@month, @percentage);
+            """, [new SqlParameter("@month", next), new SqlParameter("@percentage", percentage)]);
+        async Task PrepareReturning(int paymentMethod = 90, int? frequency = null)
+        {
+            await Reset(paymentMethod);
+            await db.ExecuteCommandAsync("""
+                UPDATE clients SET departure_status='SE_VA', increase_frequency_months=@frequency WHERE client_id=90;
+                UPDATE rentals SET increase_anchor_date=@next WHERE rental_id=90;
+                """, [new SqlParameter("@frequency", (object?)frequency ?? DBNull.Value), new SqlParameter("@next", next)]);
+        }
+        Task Stay() => service.ApplyDepartureActionAsync(90, new() { Action = "SE_QUEDA", RestoreProportional = false });
+        async Task<DateTime> Anchor() => Convert.ToDateTime(
+            await db.ExecuteScalarAsync("SELECT increase_anchor_date FROM rentals WHERE rental_id=90"));
+        async Task<bool> SavedOnce(decimal amount) =>
+            await Scalar("SELECT COUNT(*) FROM rental_amount_history WHERE rental_id=90") == 2 &&
+            await Scalar($"SELECT COUNT(*) FROM rental_amount_history WHERE rental_id=90 AND start_date='{next:yyyyMMdd}' AND amount={amount} AND end_date IS NULL") == 1;
+
+        await SetIncrease(10);
+        foreach (var (method, frequency, expected, offset) in new (int, int?, decimal, int)[]
+            { (90, null, 136000m, 3), (91, 4, 135900m, 3), (90, 6, 136000m, 5) })
+        {
+            await PrepareReturning(method, frequency);
+            await Stay();
+            check(await Scalar("SELECT amount FROM account_movements WHERE rental_id=90") == expected &&
+                  await SavedOnce(expected) &&
+                  Convert.ToDateTime(await db.ExecuteScalarAsync(
+                      "SELECT end_date FROM rental_amount_history WHERE rental_id=90 AND start_date='20200101'")) == next.AddSeconds(-1) &&
+                  await Anchor() == next.AddMonths(offset),
+                $"SE QUEDA saves the computed increase and advances the anchor for method {method}, frequency {frequency?.ToString() ?? "NULL"}");
+
+            await service.ApplyDepartureActionAsync(90, new() { Action = "SE_VA", RemoveNextMonthDebit = true, ChargeProportional = false });
+            check(await Scalar("SELECT COUNT(*) FROM account_movements WHERE rental_id=90") == 0,
+                "SE VA removes the restored next month debit");
+            await Stay();
+            check(await Scalar("SELECT COUNT(*) FROM account_movements WHERE rental_id=90") == 1 &&
+                  await Scalar("SELECT amount FROM account_movements WHERE rental_id=90") == expected &&
+                  await SavedOnce(expected) &&
+                  await Anchor() == next.AddMonths(offset),
+                "repeating SE QUEDA keeps one debit, one saved rent period and the same anchor");
+        }
+
+        async Task CheckNotSaved(string scenario, decimal histories, decimal? debit)
+        {
+            await Stay();
+            check(await Scalar("SELECT COUNT(*) FROM rental_amount_history WHERE rental_id=90") == histories &&
+                  await Anchor() == next &&
+                  await Scalar($"SELECT ISNULL(SUM(amount), 0) FROM account_movements WHERE rental_id=90 AND movement_date='{next:yyyyMMdd}'") == (debit ?? 0m),
+                $"SE QUEDA saves no increase with {scenario}");
+        }
+
+        await PrepareReturning();
+        await db.ExecuteCommandAsync("UPDATE rentals SET price_lock_end_date=@lock WHERE rental_id=90",
+            [new SqlParameter("@lock", next.AddMonths(1))]);
+        await CheckNotSaved("a price lock", 1, 123456m);
+
+        await PrepareReturning();
+        await db.ExecuteCommandAsync("INSERT rental_amount_history(rental_id, amount, start_date) VALUES(90, 150000, @next)",
+            [new SqlParameter("@next", next)]);
+        await CheckNotSaved("an already planned rent period", 2, 150000m);
+
+        await PrepareReturning();
+        await AddDebit(month, 123456);
+        await CheckNotSaved("previous debt", 1, null);
+
+        await SetIncrease(0);
+        await PrepareReturning();
+        await CheckNotSaved("a 0 % increase", 1, 123456m);
+
+        await db.ExecuteCommandAsync("DELETE monthly_increase_settings WHERE effective_date=@month",
+            [new SqlParameter("@month", next)]);
     }
 }
 

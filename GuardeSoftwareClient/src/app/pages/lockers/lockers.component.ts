@@ -4,6 +4,7 @@ import { OutsideEventsDirective } from '../../shared/directives/outside-events.d
 import { naturalIdentifierCollator, spanishTextCollator, textCollator } from '../../shared/utils/natural-sort';
 import { Locker, LockerClientSummary } from '../../core/models/locker';
 import { LockerService } from '../../core/services/locker-service/locker.service';
+import { A11yModule } from '@angular/cdk/a11y';
 import { CommonModule } from '@angular/common';
 import { FormsModule } from '@angular/forms';
 import { Warehouse } from '../../core/models/warehouse';
@@ -37,7 +38,7 @@ interface LockerClientTarget {
 @Component({
   selector: 'app-lockers',
   standalone: true,
-  imports: [CommonModule, FormsModule, NgxPaginationModule, IconComponent, OverlayModule, LockerClientHistoryModalComponent, OutsideEventsDirective],
+  imports: [CommonModule, A11yModule, FormsModule, NgxPaginationModule, IconComponent, OverlayModule, LockerClientHistoryModalComponent, OutsideEventsDirective],
   templateUrl: './lockers.component.html',
   styleUrls: ['./lockers.component.css'],
   host: {
@@ -53,6 +54,7 @@ export class LockersComponent implements OnInit, AfterViewInit, OnDestroy {
   private lockerClientsCache = new WeakMap<Locker, LockerClientSummary[]>();
   private scrollCleanup?: () => void;
   lockers: Locker[] = [];
+  savingLocker = false;
   selectedLocker: Locker | null = null;
   historyLocker: Locker | null = null;
 
@@ -176,7 +178,7 @@ export class LockersComponent implements OnInit, AfterViewInit, OnDestroy {
         if (event.domains.includes('lockers') || event.domains.includes('clients')) {
           this.loadLockers();
         }
-        if (event.domains.includes('clients')) {
+        if (event.domains.includes('clients') && !this.authService.isObserver()) {
           this.loadClientDirectory();
         }
       }),
@@ -184,7 +186,10 @@ export class LockersComponent implements OnInit, AfterViewInit, OnDestroy {
     this.loadLockers();
     this.loadWarehouses();
     this.loadLockerTypes();
-    this.loadClientDirectory();
+    // El directorio sólo alimenta datos de cobro que el Observador no consulta.
+    if (!this.authService.isObserver()) {
+      this.loadClientDirectory();
+    }
   }
 
   ngAfterViewInit(): void {
@@ -393,7 +398,7 @@ export class LockersComponent implements OnInit, AfterViewInit, OnDestroy {
   async deleteLocker(locker: Locker): Promise<void> {
     if (!locker.id) return;
 
-    if(locker.status == 'OCUPADO') {
+    if (locker.status === 'OCUPADO' || (this.authService.isObserver() && this.getLockerClients(locker).length > 0)) {
       Swal.fire({
           icon: 'warning',
           title: 'Error al eliminar locker',
@@ -429,7 +434,7 @@ export class LockersComponent implements OnInit, AfterViewInit, OnDestroy {
         console.error('Error deleting locker', err);
         Swal.fire({
           title: 'Error',
-          text: 'Hubo un problema al dar de baja la baulera.',
+          text: err.error?.message || 'Hubo un problema al dar de baja la baulera.',
           icon: 'error',
           confirmButtonText: 'Aceptar',
           confirmButtonColor: '#2563eb'
@@ -684,7 +689,7 @@ export class LockersComponent implements OnInit, AfterViewInit, OnDestroy {
   }
 
   // --- Métodos Modal Editar (Corregidos) ---
-  closeUpdateLockerModal() { this.showUpdateLockerModal = false; }
+  closeUpdateLockerModal() { if (!this.savingLocker) this.showUpdateLockerModal = false; }
 
   openUpdateLockerModal(item: Locker){
     this.selectedLockerForEdit = item;
@@ -703,6 +708,7 @@ export class LockersComponent implements OnInit, AfterViewInit, OnDestroy {
   }
 
   saveLockerUpdated(id: number, dto: LockerUpdateDTO): void {
+     if (this.savingLocker) return;
      if (!dto.identifier || dto.identifier.trim() === '' || !dto.warehouseId || dto.warehouseId === 0 || !dto.lockerTypeId || dto.lockerTypeId === 0 || !dto.status || dto.status.trim() === '') {
        Swal.fire({
             icon: 'warning',
@@ -773,8 +779,14 @@ export class LockersComponent implements OnInit, AfterViewInit, OnDestroy {
   }
 
   private executeLockerUpdate(id: number, dto: LockerUpdateDTO): void {
-     this.lockerService.updateLocker(id, dto).subscribe({
+     if (this.savingLocker) return;
+     this.savingLocker = true;
+     const command = this.authService.isObserver()
+       ? { ...dto, expectedStatus: this.lockerOriginal.status, expectedRentalId: this.selectedLockerForEdit?.rentalId ?? null }
+       : dto;
+     this.lockerService.updateLocker(id, command).subscribe({
        next: () => {
+         this.savingLocker = false;
          Swal.fire({
                   title: 'Baulera actualizada',
                   text: 'la baulera fue actualizada correctamente.',
@@ -786,6 +798,7 @@ export class LockersComponent implements OnInit, AfterViewInit, OnDestroy {
          setTimeout(() => this.loadLockers(), 100);
        },
        error: (err) => {
+         this.savingLocker = false;
          console.error('Error locker update', err)
          const backendMessage = typeof err?.error === 'string'
            ? err.error
@@ -823,13 +836,15 @@ export class LockersComponent implements OnInit, AfterViewInit, OnDestroy {
   }
 
   closeCreateLockerModal(): void {
+    if (this.savingLocker) return;
     this.showCreateLockerModal = false;
   }
 
   saveNewLocker(): void {
+    if (this.savingLocker) return;
     // --- Validación (Corregida) ---
     // CAMBIO: Validamos contra 0 en lugar de !this.newLocker.warehouseId
-    if (!this.newLocker.identifier || !this.newLocker.warehouseId || this.newLocker.warehouseId === 0 || !this.newLocker.lockerTypeId || this.newLocker.lockerTypeId === 0) {
+    if (!this.newLocker.identifier?.trim() || !this.newLocker.warehouseId || this.newLocker.warehouseId === 0 || !this.newLocker.lockerTypeId || this.newLocker.lockerTypeId === 0) {
       Swal.fire({
         icon: 'error',
         title: 'Campos incompletos',
@@ -839,8 +854,10 @@ export class LockersComponent implements OnInit, AfterViewInit, OnDestroy {
       return;
     }
 
+    this.savingLocker = true;
     this.lockerService.createLocker(this.newLocker).subscribe({
       next: () => {
+        this.savingLocker = false;
         Swal.fire({
           title: 'Baulera Creada',
           text: `La baulera "${this.newLocker.identifier}" fue creada exitosamente.`,
@@ -852,6 +869,7 @@ export class LockersComponent implements OnInit, AfterViewInit, OnDestroy {
         this.loadLockers(); // Recargar la lista
       },
       error: (err) => {
+        this.savingLocker = false;
         console.error('Error creando locker', err);
         Swal.fire({
           title: 'Error',

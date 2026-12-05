@@ -1,7 +1,7 @@
 import { AfterViewInit, ChangeDetectorRef, Component, ElementRef, HostListener, NgZone, OnDestroy, OnInit, ViewChild } from '@angular/core';
 import { CdkConnectedOverlay, CdkOverlayOrigin, ConnectedPosition, OverlayModule } from '@angular/cdk/overlay';
 import { CashService } from '../../core/services/cash-service/cash.service';
-import { CashSignalrService } from '../../core/services/cash-signalr/cash-signalr.service';
+import { CashPresenceEntry, CashSignalrService } from '../../core/services/cash-signalr/cash-signalr.service';
 import { Subject, Subscription } from 'rxjs';
 import { debounceTime, groupBy, mergeMap } from 'rxjs/operators';
 import Swal from '../../shared/services/ui-alert.service';
@@ -15,6 +15,7 @@ import { CdkDragDrop, DragDropModule, moveItemInArray } from '@angular/cdk/drag-
 import { ScrollingModule } from '@angular/cdk/scrolling';
 import { DeleteConfirmationService } from '../../shared/services/delete-confirmation.service';
 import { CashReceivablesComponent } from './receivables/cash-receivables.component';
+import { CashBalanceHistoryComponent } from './balance-history/cash-balance-history.component';
 import { MonthPickerComponent } from '../../shared/components/month-picker/month-picker.component';
 
 // --- Structure Historial (CTRL+Z) ---
@@ -41,12 +42,14 @@ export interface UndoAction {
 
 type CashFilterTagState = 'none' | 'include' | 'exclude';
 type CashFilterTagGroup = 'payment' | 'amount' | 'replication';
+type CashAmountField = 'depo' | 'casa' | 'retiros' | 'iaia';
+type CashUsdField = 'usdDepo' | 'usdCasa' | 'usdRetiros' | 'usdIaia';
 
 @Component({ 
   selector: 'app-cash',
   templateUrl: './cash.component.html',
   styleUrls: ['./cash.component.css'],
-  imports: [IconComponent, CommonModule, FormsModule, CurrencyFormatDirective, DragDropModule, ScrollingModule, OverlayModule, CashReceivablesComponent, MonthPickerComponent]
+  imports: [IconComponent, CommonModule, FormsModule, CurrencyFormatDirective, DragDropModule, ScrollingModule, OverlayModule, CashReceivablesComponent, CashBalanceHistoryComponent, MonthPickerComponent]
 })
 export class CashComponent implements OnInit, AfterViewInit, OnDestroy {
   showReceivablesModal = false;
@@ -205,6 +208,17 @@ export class CashComponent implements OnInit, AfterViewInit, OnDestroy {
 
   private signalRSubscription?: Subscription;
 
+  // --- HISTORIAL DE SALDOS Y PRESENCIA EN LOS SALDOS ---
+  /** Cuenta cuyo historial de saldo está abierto (null = cerrado). */
+  balanceHistoryAccount: FinancialAccount | null = null;
+  /** Otras pestañas editando el saldo de cada cuenta (accountId → quiénes). */
+  accountEditors = new Map<number, CashPresenceEntry[]>();
+  /** Otras personas mirando la Caja del mismo mes (una por usuario). */
+  cashViewers: CashPresenceEntry[] = [];
+  private presenceSubscription?: Subscription;
+  private presenceEntries: CashPresenceEntry[] = [];
+  private joinedPeriodKey: string | null = null;
+
   constructor(
     private cashService: CashService,
     private cashSignalrService: CashSignalrService,
@@ -284,7 +298,7 @@ export class CashComponent implements OnInit, AfterViewInit, OnDestroy {
     // de Caja sigue existiendo en ese estado, pero no debe actuar fuera de
     // /cash.
     if (!this.isCashRouteActive()) return;
-    if (this.showReceivablesModal) return;
+    if (this.showReceivablesModal || this.balanceHistoryAccount) return;
 
     if (event.key === 'Escape') {
       if (this.showAdvancesModal) {
@@ -447,7 +461,7 @@ export class CashComponent implements OnInit, AfterViewInit, OnDestroy {
 
         this.cashService.updateAccountName(action.targetId!, state.name).subscribe();
         this.cashService.updateAccountColor(action.targetId!, state.color).subscribe();
-        this.cashService.updateAccountBalance(action.targetId!, state.balance, m, y).subscribe();
+        this.cashService.updateAccountBalance(action.targetId!, state.balance, m, y, direction).subscribe();
         // La nota sólo se toca si esa edición la cambió (los historiales guardados antes de las notas no la traen).
         if ((action.oldState?.comment ?? '') !== (action.newState?.comment ?? '')) {
           this.cashService.updateAccountComment(action.targetId!, state.comment ?? '').subscribe({
@@ -877,6 +891,7 @@ export class CashComponent implements OnInit, AfterViewInit, OnDestroy {
       this.signalRSubscription.unsubscribe();
     }
     this.scrollCleanup?.();
+    this.presenceSubscription?.unsubscribe();
     this.cashSignalrService.stopConnection();
   }
 
@@ -906,6 +921,10 @@ export class CashComponent implements OnInit, AfterViewInit, OnDestroy {
 
     // Iniciar SignalR y escuchar eventos
     this.cashSignalrService.startConnection();
+    this.presenceSubscription = this.cashSignalrService.presence$.subscribe(entries => {
+      this.presenceEntries = entries;
+      this.refreshPresence();
+    });
     this.signalRSubscription = this.cashSignalrService.onCashUpdated$.subscribe(() => {
       // Evitar interrumpir al usuario si está editando activamente
       const activeEl = document.activeElement as HTMLElement;
@@ -930,6 +949,7 @@ export class CashComponent implements OnInit, AfterViewInit, OnDestroy {
 
   loadData(): void {
     this.isLoading = true;
+    this.announceCashPeriod();
     
     this.cashService.getItems(this.selectedMonth, this.selectedYear).subscribe(data => {
 
@@ -1004,6 +1024,11 @@ export class CashComponent implements OnInit, AfterViewInit, OnDestroy {
       retiros: null as any,
       extras: null as any,
       iaia: null as any,
+      // null explícito: el estado que guarda deshacer/rehacer incluye la moneda de cada celda.
+      usdDepo: null,
+      usdCasa: null,
+      usdRetiros: null,
+      usdIaia: null,
       replicationState: 0,
       color: null as any
     };
@@ -1113,8 +1138,87 @@ export class CashComponent implements OnInit, AfterViewInit, OnDestroy {
 
     this.captureItem(item);
     (item as any)[field] = null;
+    const usdKey = CashComponent.USD_FIELDS[field as CashAmountField];
+    if (usdKey) item[usdKey] = null;
     this.checkItemChange(item);
     this.onItemChange(item);
+  }
+
+  // --- MONTOS EN DÓLARES POR CELDA ---
+  // Una celda en dólares guarda el monto en usdX y su equivalente en pesos (el campo de
+  // siempre) se calcula con la cotización del mes. Los totales siguen sumando pesos.
+  private static readonly USD_FIELDS: Record<CashAmountField, CashUsdField> = {
+    depo: 'usdDepo',
+    casa: 'usdCasa',
+    retiros: 'usdRetiros',
+    iaia: 'usdIaia'
+  };
+
+  private static readonly IVA_DESCRIPTION = 'IVA (21% Transferencias)';
+
+  private get usdRate(): number {
+    return Number(this.usdExchangeRate) || 1;
+  }
+
+  private roundMoney(value: number): number {
+    return Math.round((value + Number.EPSILON) * 100) / 100;
+  }
+
+  isUsdAmount(item: CashFlowItem, field: CashAmountField): boolean {
+    const value = item[CashComponent.USD_FIELDS[field]];
+    return value !== null && value !== undefined;
+  }
+
+  canToggleCurrency(item: CashFlowItem): boolean {
+    return !this.isHistoricalView && item.description !== CashComponent.IVA_DESCRIPTION;
+  }
+
+  /** Valor que muestra y edita la celda: dólares si está en USD, pesos si no. */
+  amountValue(item: CashFlowItem, field: CashAmountField): number | null | undefined {
+    if (!this.isUsdAmount(item, field)) return item[field];
+    // Una celda recién pasada a dólares (0 USD) se ve vacía para tipear directo.
+    const usd = item[CashComponent.USD_FIELDS[field]];
+    return usd === 0 ? null : usd;
+  }
+
+  setAmountValue(item: CashFlowItem, field: CashAmountField, value: number | null): void {
+    if (this.isUsdAmount(item, field)) {
+      // Mientras la celda siga en dólares, vaciarla deja 0 USD (no la pasa a pesos).
+      item[CashComponent.USD_FIELDS[field]] = value ?? 0;
+      item[field] = this.roundMoney((value ?? 0) * this.usdRate);
+    } else {
+      // El modelo tipa los montos como number, pero una celda vaciada guarda null.
+      item[field] = value as number;
+    }
+  }
+
+  /** Clic en el equivalente: intercambia la moneda principal de esa celda. */
+  toggleAmountCurrency(item: CashFlowItem, field: CashAmountField, focusAfter?: HTMLInputElement): void {
+    if (!this.canToggleCurrency(item)) return;
+    const usdKey = CashComponent.USD_FIELDS[field];
+
+    this.captureItem(item);
+    if (this.isUsdAmount(item, field)) {
+      // Vuelve a pesos: queda fijo el monto en pesos que había.
+      item[usdKey] = null;
+    } else {
+      const usd = this.roundMoney((Number(item[field]) || 0) / this.usdRate);
+      item[usdKey] = usd;
+      item[field] = this.roundMoney(usd * this.usdRate);
+    }
+    this.checkItemChange(item);
+    this.onItemChange(item);
+    if (focusAfter) setTimeout(() => focusAfter.focus());
+  }
+
+  /** Recalcula los pesos de las celdas en dólares con la cotización actual. */
+  private syncUsdAmounts(item: CashFlowItem): void {
+    (Object.keys(CashComponent.USD_FIELDS) as CashAmountField[]).forEach(field => {
+      if (this.isUsdAmount(item, field)) {
+        const usd = Number(item[CashComponent.USD_FIELDS[field]]) || 0;
+        item[field] = this.roundMoney(usd * this.usdRate);
+      }
+    });
   }
 
   async clearAccountBalance(account: FinancialAccount): Promise<void> {
@@ -1129,7 +1233,7 @@ export class CashComponent implements OnInit, AfterViewInit, OnDestroy {
     this.captureAccount(account);
     account.balance = 0;
     this.checkAccountChange(account);
-    this.onAccountChange(account);
+    this.onAccountChange(account, 'clear');
   }
 
   get filterMinDate(): string {
@@ -1456,6 +1560,7 @@ export class CashComponent implements OnInit, AfterViewInit, OnDestroy {
   onItemChange(item: CashFlowItem): void {
     if (this.isHistoricalView) return;
     if (item.date === '') item.date = null as any;
+    this.syncUsdAmounts(item);
     
     // Si el usuario pone el color blanco, lo interpretamos como "sin color"
     if (item.color && item.color.toLowerCase() === '#ffffff') {
@@ -1905,9 +2010,62 @@ filterItems(): void {
     });
   }
 
-  onAccountChange(account: FinancialAccount): void {
+  // --- HISTORIAL DE SALDOS ---
+  openBalanceHistory(account: FinancialAccount): void {
+    this.balanceHistoryAccount = account;
+  }
+
+  closeBalanceHistory(): void {
+    this.balanceHistoryAccount = null;
+  }
+
+  // --- PRESENCIA EN LOS SALDOS (quién está editando cada cuenta) ---
+  onAccountBalanceFocus(account: FinancialAccount): void {
+    this.cashSignalrService.focusAccount(account.id);
+  }
+
+  onAccountBalanceBlur(account: FinancialAccount): void {
+    this.cashSignalrService.blurAccount(account.id);
+  }
+
+  get cashViewersTitle(): string {
+    return 'También en Caja: ' + this.cashViewers.map(v => v.displayName).join(', ');
+  }
+
+  /** Otras personas con el saldo de esa cuenta en foco. */
+  editorsOf(account: FinancialAccount): CashPresenceEntry[] {
+    return (account.id && this.accountEditors.get(account.id)) || [];
+  }
+
+  private announceCashPeriod(): void {
+    const key = `${this.selectedYear}-${this.selectedMonth}`;
+    if (this.joinedPeriodKey === key) return;
+    this.joinedPeriodKey = key;
+    this.cashSignalrService.joinCash(this.selectedMonth, this.selectedYear);
+  }
+
+  private refreshPresence(): void {
+    const ownConnection = this.cashSignalrService.connectionId;
+    const others = this.presenceEntries.filter(e => e.connectionId !== ownConnection);
+
+    const editors = new Map<number, CashPresenceEntry[]>();
+    for (const entry of others) {
+      if (!entry.editingAccountId) continue;
+      const list = editors.get(entry.editingAccountId) ?? [];
+      if (!list.some(e => e.userKey === entry.userKey)) list.push(entry);
+      editors.set(entry.editingAccountId, list);
+    }
+    this.accountEditors = editors;
+
+    const seen = new Set<string>();
+    this.cashViewers = others.filter(e =>
+      e.month === this.selectedMonth && e.year === this.selectedYear && !seen.has(e.userKey) && !!seen.add(e.userKey));
+    this.cdr.markForCheck();
+  }
+
+  onAccountChange(account: FinancialAccount, source: 'edit' | 'clear' = 'edit'): void {
     this.calculateAccountTotals();
-    this.cashService.updateAccountBalance(account.id!, account.balance, this.selectedMonth, this.selectedYear).subscribe({
+    this.cashService.updateAccountBalance(account.id!, account.balance, this.selectedMonth, this.selectedYear, source).subscribe({
         error: () => Swal.fire('Error', 'No se pudo actualizar el saldo', 'error')
     });
   }
@@ -1993,6 +2151,8 @@ filterItems(): void {
     if (!confirmed) return;
 
     const oldState = JSON.parse(JSON.stringify(account));
+    // Si el saldo de esta cuenta tenía el foco, el input desaparece sin blur: avisar que ya no se edita.
+    this.cashSignalrService.blurAccount(account.id);
     this.cashService.deleteAccount(account.id!).subscribe(() => {
       this.recordHistoryAction({ type: 'ACCOUNT_DELETE', targetId: account.id, oldState, anchorMonth: this.selectedMonth, anchorYear: this.selectedYear });
       this.accounts.splice(index, 1);
@@ -2400,6 +2560,17 @@ dropAccount(event: CdkDragDrop<FinancialAccount[]>) {
   onExchangeRateChange(): void {
     this.cashService.updateUsdRate(this.usdExchangeRate, this.selectedMonth, this.selectedYear).subscribe();
     this.calculateAccountTotals();
+    // Las celdas en dólares mantienen sus dólares y recalculan sus pesos. El backend
+    // hace lo mismo al guardar la cotización, así que no hace falta reenviar cada fila.
+    if (!this.isHistoricalView && this.items.some(item => this.hasUsdAmounts(item))) {
+      this.items.forEach(item => this.syncUsdAmounts(item));
+      this.calculateMonthlyTotals();
+      this.calculateTableTotals();
+    }
+  }
+
+  private hasUsdAmounts(item: CashFlowItem): boolean {
+    return (Object.keys(CashComponent.USD_FIELDS) as CashAmountField[]).some(field => this.isUsdAmount(item, field));
   }
 
   async deleteComment(item: CashFlowItem): Promise<void> {

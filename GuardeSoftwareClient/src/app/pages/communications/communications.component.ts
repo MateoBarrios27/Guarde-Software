@@ -217,13 +217,15 @@ export class CommunicationsComponent implements OnInit, OnDestroy {
     if (!this.authService.isObserver()) {
       this.dataRefreshSubscription.add(
         this.dataRefresh.watch(['clients', 'catalog'], 'communications').subscribe(event => {
+          // Con el selector abierto, la actualización automática no cambia los destinatarios.
+          const keepSelector = event.background && this.showRecipientModal();
           if (event.domains.includes('clients')) {
             this.loadRecipientOptions();
-            this.loadClientsForSelector();
+            if (!keepSelector) this.loadClientsForSelector();
           }
           if (event.domains.includes('catalog')) {
             this.loadSmtpConfigs();
-            this.loadExternalRecipientsForSelector();
+            if (!keepSelector) this.loadExternalRecipientsForSelector();
           }
         }),
       );
@@ -231,7 +233,10 @@ export class CommunicationsComponent implements OnInit, OnDestroy {
 
     // Iniciar conexión SignalR y escuchar actualizaciones
     this.ensureQuillStylesheet();
-    this.commService.startSignalRConnection();
+    // El aviso en vivo es interno: el Observador consulta al abrir la pantalla.
+    if (!this.authService.isObserver()) {
+      this.commService.startSignalRConnection();
+    }
     this.signalRSubscription = this.commService.onCommunicationUpdated$.subscribe((id) => {
       // Recargar listado en segundo plano
       this.loadCommunications();

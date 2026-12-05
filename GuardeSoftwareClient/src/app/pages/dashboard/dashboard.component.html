@@ -24,12 +24,18 @@
         </div>
       </div>
       <div class="g-card__tools">
-        <input type="text"
-           [(ngModel)]="searchPending"
-           placeholder="Buscar..."
-           aria-label="Buscar en pagos pendientes"
-           class="g-field dashboard-tool !w-48"
-           (input)="filterPendingRentals()"/>
+        <div class="g-search-field dashboard-search w-48">
+          <input #pendingSearch type="text"
+             [(ngModel)]="searchPending"
+             placeholder="Buscar..."
+             aria-label="Buscar en pagos pendientes"
+             class="g-search-field__input g-field dashboard-tool w-full"
+             (ngModelChange)="filterPendingRentals()"/>
+          <button *ngIf="searchPending" type="button" class="g-search-field__clear"
+                  (click)="searchPending = ''; filterPendingRentals(); pendingSearch.focus()" title="Limpiar búsqueda" aria-label="Limpiar búsqueda">
+            <app-icon name="Trash2" class="h-4 w-4" aria-hidden="true"></app-icon>
+          </button>
+        </div>
 
          <select [(ngModel)]="itemsPerPage2" (change)="page2 = 1" aria-label="Filas por página"
                     class="g-field dashboard-tool !w-auto">
@@ -103,12 +109,18 @@
       </div>
 
       <div class="g-card__tools">
-         <input type="text"
-          [(ngModel)]="searchPayment"
-          placeholder="Buscar..."
-          aria-label="Buscar en el historial de pagos"
-          class="g-field dashboard-tool !w-48"
-          (input)="filterPayments()"/>
+         <div class="g-search-field dashboard-search w-48">
+           <input #paymentSearch type="text"
+            [(ngModel)]="searchPayment"
+            placeholder="Buscar..."
+            aria-label="Buscar en el historial de pagos"
+            class="g-search-field__input g-field dashboard-tool w-full"
+            (ngModelChange)="filterPayments()"/>
+           <button *ngIf="searchPayment" type="button" class="g-search-field__clear"
+                   (click)="searchPayment = ''; filterPayments(); paymentSearch.focus()" title="Limpiar búsqueda" aria-label="Limpiar búsqueda">
+             <app-icon name="Trash2" class="h-4 w-4" aria-hidden="true"></app-icon>
+           </button>
+         </div>
 
         <select [(ngModel)]="itemsPerPage" (change)="page = 1" aria-label="Filas por página"
                 class="g-field dashboard-tool !w-auto">
@@ -448,6 +460,9 @@
             <span class="px-3 py-1.5 text-[11px] font-semibold text-gray-500 select-none bg-gray-50 border-r border-gray-200">Meses a cubrir</span>
             <input type="number" min="1" step="1" [(ngModel)]="paymentDto.advanceMonths" (ngModelChange)="onAdvanceMonthsChange()" class="w-16 px-2.5 py-1.5 focus:outline-none text-gray-900 text-xs font-bold tabular-nums text-center" placeholder="1" />
           </div>
+          <p *ngIf="paymentDto.isAdvancePayment && advanceCreditApplied > 0" class="mt-1.5 text-[11px] font-semibold text-emerald-700">
+            Se descuentan $ {{ advanceCreditApplied | number:'1.2-2' }} a favor del cliente.
+          </p>
         </div>
       </div>
 

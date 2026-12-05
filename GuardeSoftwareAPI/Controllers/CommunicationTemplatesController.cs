@@ -1,11 +1,12 @@
 using GuardeSoftwareAPI.Dtos.CommunicationTemplate;
+using GuardeSoftwareAPI.Middleware;
 using GuardeSoftwareAPI.Services.communicationTemplate;
 using Microsoft.AspNetCore.Authorization;
 using Microsoft.AspNetCore.Mvc;
 
 namespace GuardeSoftwareAPI.Controllers
 {
-    /// <summary>Comunicaciones → Plantillas. Observador: sólo lectura (ObserverReadOnlyMiddleware).</summary>
+    /// <summary>Comunicaciones → Plantillas. Observador: sólo lectura.</summary>
     [ApiController]
     [Route("api/[controller]")]
     [Authorize]
@@ -22,6 +23,7 @@ namespace GuardeSoftwareAPI.Controllers
         }
 
         [HttpGet]
+        [ObserverAccess]
         public async Task<IActionResult> GetAll()
         {
             try

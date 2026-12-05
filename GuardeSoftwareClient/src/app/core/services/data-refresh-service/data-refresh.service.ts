@@ -17,6 +17,8 @@ export interface DataRefreshEvent {
   /** Ruta que originó la mutación. null significa un cambio externo. */
   sourceRoute: string | null;
   emittedAt: number;
+  /** Actualización automática: las pantallas releen sin indicadores de carga ni cerrar o borrar nada. */
+  background?: boolean;
 }
 
 /**
@@ -40,6 +42,7 @@ export class DataRefreshService {
   notify(
     domains: DataRefreshDomain | readonly DataRefreshDomain[],
     sourceRoute?: string | null,
+    options: { background?: boolean } = {},
   ): void {
     const normalizedDomains = [...new Set(
       typeof domains === 'string' ? [domains] : domains,
@@ -53,6 +56,7 @@ export class DataRefreshService {
       domains: normalizedDomains,
       sourceRoute: sourceRoute === undefined ? this.getCurrentRoute() : sourceRoute,
       emittedAt: Date.now(),
+      background: options.background === true,
     });
   }
 

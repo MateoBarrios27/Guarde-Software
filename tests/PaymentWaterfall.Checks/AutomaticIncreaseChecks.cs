@@ -62,7 +62,7 @@ internal static class AutomaticIncreaseChecks
             [new SqlParameter("@id", id)]));
 
         async Task<decimal> DebitOfMonth(int id) => Convert.ToDecimal(await db.ExecuteScalarAsync(
-            "SELECT amount FROM account_movements WHERE rental_id = @id AND movement_date >= @month AND concept LIKE 'Alquiler %'",
+            "SELECT amount FROM account_movements WHERE rental_id = @id AND movement_date >= @month AND movement_type='DEBITO' AND concept LIKE 'Alquiler %'",
             [new SqlParameter("@id", id), new SqlParameter("@month", month)]));
 
         async Task<DateTime> Anchor(int id) => Convert.ToDateTime(await db.ExecuteScalarAsync(
@@ -105,14 +105,55 @@ internal static class AutomaticIncreaseChecks
         check(await DebitOfMonth(9414) == 106700m, "monthly debit: an exact result (100000 + 6.7% by transfer) is 106700, not 107000");
         check(await Anchor(9411) == month.AddMonths(3), "monthly debit: the anchor advances by frequency - 1 months");
 
-        // 3. Without a percentage configured nothing is assumed: the current rent is debited.
+        // 3. Sin fila del mes ni predeterminado guardado rige el 10 %.
+        var increases = new DaoMonthlyIncrease(db);
         await SetPercentage(month, null);
         await AddRental(9421, CashMethod, 232000m, month, previousMonthUnpaid: true);
         await monthlyDebits.ApplyMonthlyDebitsAsync();
-        check(await DebitOfMonth(9421) == 232000m && await LatestRent(9421) == 232000m,
-            "monthly debit: a due increase without a configured percentage keeps the current rent");
+        check(await DebitOfMonth(9421) == 256000m && await LatestRent(9421) == 256000m,
+            "débito mensual: sin fila ni predeterminado se aplica el 10 %");
+
+        // 4. Sin fila del mes rige el predeterminado guardado.
+        await increases.UpsertDefaultAsync(Percentage);
+        await AddRental(9422, CashMethod, 232000m, month, previousMonthUnpaid: true);
+        await monthlyDebits.ApplyMonthlyDebitsAsync();
+        check(await DebitOfMonth(9422) == 248000m && await LatestRent(9422) == 248000m,
+            "débito mensual: sin fila del mes se aplica el predeterminado guardado");
+
+        // 5. La fila del mes manda aunque valga 0.
+        await SetPercentage(month, 0m);
+        await AddRental(9423, CashMethod, 232000m, month, previousMonthUnpaid: true);
+        await monthlyDebits.ApplyMonthlyDebitsAsync();
+        check(await DebitOfMonth(9423) == 232000m && await LatestRent(9423) == 232000m,
+            "débito mensual: la fila del mes en 0 gana sobre el predeterminado");
+
+        // 6. ApplyMonthlyIncreasesJob: cada etapa usa su fila o el predeterminado.
+        await AddRental(9431, CashMethod, 232000m, month, previousMonthUnpaid: false);
+        await increaseJob.Execute(null!);
+        check(await LatestRent(9431) == 232000m && await Anchor(9431) == month.AddMonths(4),
+            "job de aumentos: la fila del mes en 0 no aumenta y avanza el ancla");
 
         await SetPercentage(month, null);
         await SetPercentage(month.AddMonths(-4), null);
+        await AddRental(9432, CashMethod, 232000m, month.AddMonths(-4), previousMonthUnpaid: false);
+        await AddRental(9433, CashMethod, 232000m, month.AddMonths(-4), previousMonthUnpaid: false);
+        await db.ExecuteCommandAsync("UPDATE rentals SET price_lock_end_date = @lock WHERE rental_id = 9433",
+            [new("@lock", month.AddDays(-1))]);
+        await increaseJob.Execute(null!);
+        // 232000 + 6.7% -> 248000; + 6.7% = 264616 -> 265000.
+        check(await LatestRent(9432) == 265000m, "job de aumentos: las etapas sin fila usan el predeterminado");
+        check(await LatestRent(9433) == 248000m, "job de aumentos: el predeterminado no aumenta etapas dentro del bloqueo de precio");
+
+        // 7. Sin la tabla (migración pendiente) rige el 10 % y no se puede guardar el predeterminado.
+        await db.ExecuteCommandAsync("DROP TABLE monthly_increase_default");
+        await AddRental(9424, CashMethod, 232000m, month, previousMonthUnpaid: true);
+        await monthlyDebits.ApplyMonthlyDebitsAsync();
+        check(await DebitOfMonth(9424) == 256000m && await increases.GetStoredDefaultAsync() == null,
+            "débito mensual: sin la tabla del predeterminado se aplica el 10 %");
+        bool rejected = false;
+        try { await increases.UpsertDefaultAsync(5m); }
+        catch (InvalidOperationException) { rejected = true; }
+        check(rejected, "predeterminado: sin la tabla no se puede guardar");
+        await db.ExecuteCommandAsync("CREATE TABLE monthly_increase_default(id TINYINT NOT NULL PRIMARY KEY CHECK (id = 1), percentage DECIMAL(5,2) NOT NULL CHECK (percentage >= 0 AND percentage <= 100), updated_at DATETIME NOT NULL DEFAULT GETDATE())");
     }
 }

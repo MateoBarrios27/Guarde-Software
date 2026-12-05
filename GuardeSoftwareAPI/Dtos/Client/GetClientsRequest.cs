@@ -1,3 +1,5 @@
+using Microsoft.AspNetCore.Mvc.ModelBinding;
+
 namespace GuardeSoftwareAPI.Dtos.Client
 {
     public class GetClientsRequestDto
@@ -11,6 +13,9 @@ namespace GuardeSoftwareAPI.Dtos.Client
         public List<int>? ArrearsLevels { get; set; }
         public List<int>? ExcludedArrearsLevels { get; set; }
         public bool? Active { get; set; } = true;
+        // Lo decide el servidor según quién consulta; no se lee de la consulta HTTP.
+        [BindNever]
+        public bool HidePaymentIdentifier { get; set; }
         public int? WarehouseId { get; set; }
         public List<int>? WarehouseIds { get; set; }
         public List<int>? ExcludedWarehouseIds { get; set; }

@@ -11,8 +11,8 @@ export interface ClientProjectedNextMonthItem {
   statementTotal: number;
   // Increase (%) already included in currentRent; null/absent when none falls in the month.
   increasePercentage?: number | null;
-  // An increase is due but the month has no percentage in Configuración: currentRent is the current rent.
-  increasePercentageMissing?: boolean;
+  // The month has no percentage of its own: increasePercentage is the default one from Configuración.
+  increaseFromDefault?: boolean;
 }
 
 export interface ClientProjectedNextMonthResult {

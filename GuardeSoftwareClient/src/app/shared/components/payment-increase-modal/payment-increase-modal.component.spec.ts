@@ -8,7 +8,7 @@ describe('Payment increase modal configured default', () => {
   let fixture: ComponentFixture<PaymentIncreaseModalComponent>;
   let http: HttpTestingController;
   let resolved: jasmine.Spy;
-  const settingsRequest = (request: { url: string }) => request.url.endsWith('/MonthlyIncrease');
+  const settingsRequest = (request: { url: string }) => /\/MonthlyIncrease\/effective\/\d{4}-\d{2}$/.test(request.url);
   beforeEach(async () => {
     await TestBed.configureTestingModule({ imports: [PaymentIncreaseModalComponent],
       providers: [provideHttpClient(), provideHttpClientTesting(),
@@ -24,7 +24,7 @@ describe('Payment increase modal configured default', () => {
   });
   afterEach(() => { fixture.destroy(); http.verify(); });
   const flushSetting = (percentage = 7.3) => http.expectOne(settingsRequest)
-    .flush([{ effectiveDate: '2026-11-01T00:00:00', percentage }]);
+    .flush({ month: '2026-11', percentage, fromDefault: false });
 
   it('waits for settings before confirmation and then initializes the requested rate', fakeAsync(() => {
     fixture.detectChanges();
@@ -56,15 +56,18 @@ describe('Payment increase modal configured default', () => {
     fixture.componentRef.setInput('increaseMonth', 12);
     fixture.detectChanges();
     expect(old.cancelled).toBeTrue();
-    http.expectOne(settingsRequest).flush([{ effectiveDate: '2026-12-01', percentage: 9 }]);
+    const next = http.expectOne(settingsRequest);
+    expect(next.request.url).toContain('/effective/2026-12');
+    next.flush({ month: '2026-12', percentage: 9, fromDefault: false });
     expect(resolved).toHaveBeenCalledOnceWith(9);
   });
-  it('indicates the missing month and allows a manually entered percentage', () => {
+  it('applies the default percentage to a month without its own and allows a manual one', () => {
     fixture.detectChanges();
-    http.expectOne(settingsRequest).flush([{ effectiveDate: '2026-10-01', percentage: 15 }]);
+    http.expectOne(settingsRequest).flush({ month: '2026-11', percentage: 10, fromDefault: true });
     fixture.detectChanges();
-    expect(resolved).toHaveBeenCalledOnceWith(0);
-    expect(fixture.nativeElement.textContent).toContain('Este mes no tiene un aumento configurado');
+    expect(resolved).toHaveBeenCalledOnceWith(10);
+    expect(fixture.nativeElement.textContent).toContain('Este mes no tiene aumento propio: se usa el predeterminado (10 %).');
+    expect(fixture.nativeElement.textContent).not.toContain('Configuración de aumentos:');
     const manual = jasmine.createSpy('manual');
     fixture.componentInstance.percentageChange.subscribe(manual);
     const input = fixture.nativeElement.querySelector('#increase-percentage') as HTMLInputElement;

@@ -16,6 +16,7 @@ export interface CachedClient {
   pendingSurcharge?: number;
   interestAmount?: number;
   lastGeneratedMonthYear?: string;
+  lastRentPending?: boolean;
   color?: string;
   active?: boolean;
   preferredPaymentMethodId?: number;

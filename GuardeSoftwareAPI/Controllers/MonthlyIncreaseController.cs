@@ -62,7 +62,64 @@ namespace GuardeSoftwareAPI.Controllers
             }
         }
 
-        [HttpPut("{id}")]
+        [HttpGet("default")]
+        public async Task<IActionResult> GetDefault()
+        {
+            try
+            {
+                return Ok(await _increaseService.GetDefaultAsync());
+            }
+            catch (Exception ex)
+            {
+                _logger.LogError(ex, "Error al obtener el aumento predeterminado.");
+                return StatusCode(500, new { message = "Error interno del servidor." });
+            }
+        }
+
+        [HttpPut("default")]
+        public async Task<IActionResult> UpdateDefault([FromBody] UpdateMonthlyIncreaseDefaultDto dto)
+        {
+            if (!ModelState.IsValid) return BadRequest(ModelState);
+
+            try
+            {
+                await _increaseService.UpdateDefaultAsync(dto);
+                return NoContent();
+            }
+            catch (ArgumentException ex) // Error de validación
+            {
+                 return BadRequest(new { message = ex.Message });
+            }
+            catch (InvalidOperationException ex) // Falta la migración
+            {
+                return Conflict(new { message = ex.Message });
+            }
+            catch (Exception ex)
+            {
+                _logger.LogError(ex, "Error al actualizar el aumento predeterminado.");
+                return StatusCode(500, new { message = "Error interno del servidor." });
+            }
+        }
+
+        [HttpGet("effective/{month}")]
+        public async Task<IActionResult> GetEffectiveForMonth(string month)
+        {
+            try
+            {
+                return Ok(await _increaseService.GetEffectiveForMonthAsync(month));
+            }
+            catch (ArgumentException ex) // Error de validación
+            {
+                 return BadRequest(new { message = ex.Message });
+            }
+            catch (Exception ex)
+            {
+                _logger.LogError(ex, "Error al obtener el aumento efectivo del mes {Month}.", month);
+                return StatusCode(500, new { message = "Error interno del servidor." });
+            }
+        }
+
+        [HttpPut("{id:int}")]
         public async Task<IActionResult> UpdateSetting(int id, [FromBody] UpdateMonthlyIncreaseDTO dto)
         {
             if (id <= 0) return BadRequest(new { message = "ID inválido." });
@@ -88,7 +145,7 @@ namespace GuardeSoftwareAPI.Controllers
             }
         }
 
-        [HttpDelete("{id}")]
+        [HttpDelete("{id:int}")]
         public async Task<IActionResult> DeleteSetting(int id)
         {
             if (id <= 0) return BadRequest(new { message = "ID inválido." });

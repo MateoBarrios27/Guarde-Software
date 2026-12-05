@@ -1,4 +1,8 @@
+using GuardeSoftwareAPI.Dao;
+using GuardeSoftwareAPI.Dtos.Observer;
 using GuardeSoftwareAPI.Entities;
+using GuardeSoftwareAPI.Middleware;
+using GuardeSoftwareAPI.Utils;
 using GuardeSoftwareAPI.Services.client;
 using GuardeSoftwareAPI.Dtos.Client;
 using Microsoft.AspNetCore.Mvc;
@@ -13,10 +17,12 @@ namespace GuardeSoftwareAPI.Controllers
     public class ClientController : ControllerBase
     {
         private readonly IClientService _clientService;
+        private readonly DaoObserver _observerData;
 
-        public ClientController(IClientService clientService)
+        public ClientController(IClientService clientService, DaoObserver observerData)
         {
             _clientService = clientService;
+            _observerData = observerData;
         }
 
         [HttpGet]
@@ -130,10 +136,14 @@ namespace GuardeSoftwareAPI.Controllers
         }
 
         [HttpGet("detail/{id}")]
+        [ObserverAccess]
         public async Task<ActionResult<GetClientDetailDTO>> GetClientDetailById(int id)
         {
             try
             {
+                if (ObserverAccessMiddleware.IsObserver(HttpContext))
+                    return await GetObserverClientDetail(id);
+
                 GetClientDetailDTO clientDetail = await _clientService.GetClientDetailByIdAsync(id);
 
                 if (clientDetail == null)
@@ -149,13 +159,22 @@ namespace GuardeSoftwareAPI.Controllers
         }
 
         [HttpGet("table")]
+        [ObserverAccess]
         public async Task<IActionResult> GetClients([FromQuery] GetClientsRequestDto request)
         {
-            var result = await _clientService.GetClientsTableAsync(request);
-            return Ok(result);
+            bool observer = ObserverAccessMiddleware.IsObserver(HttpContext);
+            var result = await _clientService.GetClientsTableAsync(
+                observer ? ObserverClientRow.Restrict(request) : request);
+            if (!observer) return Ok(result);
+
+            return Ok(new
+            {
+                Items = result.Items.Select(ObserverClientRow.From),
+                result.TotalCount, result.PageNumber, result.PageSize, result.TotalPages
+            });
         }
 
-        // Read-only (also for Observador): the next-month figures the projected account statement would send.
+        // Figures that the projected account statement would send.
         [HttpGet("projected-next-month")]
         public async Task<IActionResult> GetProjectedNextMonth(CancellationToken cancellationToken)
         {
@@ -339,6 +358,7 @@ namespace GuardeSoftwareAPI.Controllers
         }
 
         [HttpGet("{id}/locker-history")]
+        [ObserverAccess]
         public async Task<IActionResult> GetLockerHistory(int id)
         {
             try
@@ -495,6 +515,16 @@ namespace GuardeSoftwareAPI.Controllers
             {
                 return StatusCode(500, new { message = "Error al eliminar tramo de abono.", error = ex.Message });
             }
+        }
+
+        private async Task<ActionResult> GetObserverClientDetail(int id)
+        {
+            var now = TimeHelper.GetArgentinaTime();
+            var payment = await _observerData.GetClientPaymentSummaryAsync(id, new DateTime(now.Year, now.Month, 1));
+            if (payment == null) return NotFound(new { message = "No encontramos ese cliente." });
+
+            var client = await _clientService.GetClientDetailByIdAsync(id);
+            return Ok(ObserverClientDetail.From(client, payment));
         }
     }
 }

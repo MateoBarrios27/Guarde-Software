@@ -14,8 +14,8 @@ public class ClientFinancialDto {
     public decimal NetDebt { get; set; }
 
     // Projected statement only. Percentage applied to the projected rent (null when no
-    // increase falls in the month) and whether an increase is due but the month has no
-    // percentage in Configuración, so the current rent is used and flagged, not guessed.
+    // increase is applied in the month) and whether it is the default percentage because
+    // the month has none of its own in Configuración.
     public decimal? RentIncreasePercentage { get; set; }
-    public bool RentIncreasePercentageMissing { get; set; }
+    public bool RentIncreaseFromDefault { get; set; }
 }

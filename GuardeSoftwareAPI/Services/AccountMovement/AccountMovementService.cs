@@ -12,6 +12,8 @@ using Microsoft.Extensions.DependencyInjection;
 using GuardeSoftwareAPI.Services.payment;
 using GuardeSoftwareAPI.Services.rentalAmountHistory;
 using GuardeSoftwareAPI.Utils;
+using GuardeSoftwareAPI.Services.activityLog;
+using System.Text.Json;
 
 namespace GuardeSoftwareAPI.Services.accountMovement {
 
@@ -344,17 +346,23 @@ namespace GuardeSoftwareAPI.Services.accountMovement {
                 paymentMethodName = reader.GetString(1);
             }
 
-            var percentage = await _daoMonthlyIncrease.GetIncreasePercentageForMonthAsync(monthStart, connection, transaction);
-            if (!percentage.HasValue || percentage.Value <= 0m)
+            var increase = await _daoMonthlyIncrease.GetEffectiveIncreaseForMonthAsync(monthStart, connection, transaction);
+            if (increase.Percentage <= 0m)
             {
-                _logger.LogWarning("Rental ID {RentalId} cumple la condición de aumento omitido para {Month}, pero no hay un porcentaje mensual configurado.",
+                _logger.LogWarning("Rental ID {RentalId} cumple la condición de aumento omitido para {Month}, pero el porcentaje efectivo de ese mes es 0 %.",
                     rentalId, monthStart.ToString("MM/yyyy", CultureInfo.InvariantCulture));
                 return currentAmount;
             }
 
+            if (increase.FromDefault)
+            {
+                _logger.LogInformation("Rental ID {RentalId}: {Month} no tiene aumento propio; se usa el predeterminado ({Percentage}%).",
+                    rentalId, monthStart.ToString("MM/yyyy", CultureInfo.InvariantCulture), increase.Percentage);
+            }
+
             // Same rule the operator gets in Finanzas: rounded UP to the payment method's unit
             // (cash: thousands; any other method: hundreds), not to the nearest thousand.
-            var increasedAmount = RentIncreaseRule.Apply(currentAmount, percentage.Value, paymentMethodName);
+            var increasedAmount = RentIncreaseRule.Apply(currentAmount, increase.Percentage, paymentMethodName);
             var latestHistory = await _rentalAmountHistoryService.GetLatestRentalAmountHistoryTransactionAsync(
                 rentalId, connection, transaction);
             if (latestHistory == null)
@@ -375,7 +383,7 @@ namespace GuardeSoftwareAPI.Services.accountMovement {
 
             _logger.LogInformation(
                 "Aumento mensual omitido aplicado automáticamente a Rental ID {RentalId}: {Percentage}% sobre {PreviousAmount}; nuevo importe {NewAmount}; próximo ancla {NextAnchor}.",
-                rentalId, percentage.Value, currentAmount, increasedAmount, nextIncreaseAnchor.ToString("yyyy-MM-dd", CultureInfo.InvariantCulture));
+                rentalId, increase.Percentage, currentAmount, increasedAmount, nextIncreaseAnchor.ToString("yyyy-MM-dd", CultureInfo.InvariantCulture));
 
             return increasedAmount > currentAmount ? increasedAmount : currentAmount;
         }
@@ -402,6 +410,78 @@ namespace GuardeSoftwareAPI.Services.accountMovement {
             // Ordenamos por fecha de movimiento descendente
             movements.Sort((a, b) => b.MovementDate.CompareTo(a.MovementDate));
             return movements;
+        }
+
+        /// <summary>
+        /// Calcula, sin modificar nada, qué parte de un débito ya cubren los pagos.
+        /// Si se borra, ese importe queda a favor del cliente y el mes queda sin débito.
+        /// </summary>
+        public async Task<MovementDeleteImpactDto> GetDeleteImpactAsync(int movementId)
+        {
+            DataTable movTable = await _daoAccountMovement.GetAccountMovById(movementId);
+            if (movTable.Rows.Count == 0)
+                throw new KeyNotFoundException("No se encontró el movimiento.");
+
+            DataRow row = movTable.Rows[0];
+            string movementType = row["movement_type"]?.ToString() ?? string.Empty;
+            string concept = row["concept"]?.ToString() ?? string.Empty;
+            bool hasPayment = row["payment_id"] != DBNull.Value;
+            bool isDebit = movementType.Equals("DEBITO", StringComparison.OrdinalIgnoreCase);
+
+            decimal covered = 0m;
+            if (isDebit)
+            {
+                var ledger = await GetAccountMovementListByRentalId(Convert.ToInt32(row["rental_id"]));
+                covered = PaymentAllocationEngine.Allocate(ledger).Allocations
+                    .Where(a => a.DebitId == movementId)
+                    .Sum(a => a.Amount);
+            }
+
+            return new MovementDeleteImpactDto
+            {
+                MovementId = movementId,
+                MovementType = movementType,
+                Concept = concept,
+                Amount = Convert.ToDecimal(row["amount"]),
+                IsRentDebit = isDebit && concept.StartsWith("Alquiler ", StringComparison.OrdinalIgnoreCase),
+                IsPlanned = isDebit && !hasPayment && concept.EndsWith("(Planificado)", StringComparison.OrdinalIgnoreCase),
+                IsPaymentCredit = hasPayment && !isDebit,
+                CoveredAmount = covered
+            };
+        }
+
+        /// <summary>Registra en activity_log un cambio de movimientos sin frenar la operación si falla.</summary>
+        private Task TryLogMovementActivityAsync(string action, int recordId, object? oldValue, object? newValue) =>
+            TryLogMovementActivityLazyAsync(action, recordId, () => Task.FromResult(oldValue), newValue);
+
+        /// <summary>El valor anterior se arma dentro del try: una consulta que falle no afecta la operación.</summary>
+        private async Task TryLogMovementActivityLazyAsync(string action, int recordId, Func<Task<object?>> oldValueFactory, object? newValue)
+        {
+            try
+            {
+                var oldValue = await oldValueFactory();
+                var activityLog = _serviceProvider?.GetService<IActivityLogService>();
+                if (activityLog == null) return;
+                await activityLog.TryCreateActivityLogAsync(new ActivityLog
+                {
+                    Action = action,
+                    TableName = "account_movements",
+                    RecordId = recordId,
+                    OldValue = oldValue == null ? null : JsonSerializer.Serialize(oldValue),
+                    NewValue = newValue == null ? null : JsonSerializer.Serialize(newValue)
+                });
+            }
+            catch (Exception ex)
+            {
+                _logger.LogWarning(ex, "No se pudo registrar la actividad del movimiento {RecordId}.", recordId);
+            }
+        }
+
+        private async Task<int?> GetClientIdByRentalIdAsync(int rentalId)
+        {
+            var value = await accessDB.ExecuteScalarAsync("SELECT client_id FROM rentals WHERE rental_id = @rental_id",
+                [new SqlParameter("@rental_id", SqlDbType.Int) { Value = rentalId }]);
+            return value == null || value == DBNull.Value ? null : Convert.ToInt32(value);
         }
 
         public async Task<bool> DeleteAccountMovementAsync(int movementId)
@@ -437,6 +517,12 @@ namespace GuardeSoftwareAPI.Services.accountMovement {
             // 3. Borramos y reconstruimos dentro de una sola transacción. Así el
             // historial de abonos y los balances nunca quedan en estados distintos.
             _logger.LogInformation($"Eliminando movimiento ID {movementId}.");
+            // Lo cubierto se calcula antes de borrar solo para la auditoría: si falla, se borra igual.
+            decimal? coveredAmount = null;
+            try { coveredAmount = (await GetDeleteImpactAsync(movementId)).CoveredAmount; }
+            catch (Exception ex) { _logger.LogWarning(ex, "No se pudo calcular lo cubierto del movimiento {MovementId}.", movementId); }
+            DateTime movementDate = Convert.ToDateTime(row["movement_date"]);
+            decimal movementAmount = Convert.ToDecimal(row["amount"]);
             using var connection = accessDB.GetConnectionClose();
             await connection.OpenAsync();
             using var transaction = connection.BeginTransaction();
@@ -454,13 +540,26 @@ namespace GuardeSoftwareAPI.Services.accountMovement {
                 await _rentalAmountHistoryService.NormalizeRentalAmountHistoryTransactionAsync(rentalId, connection, transaction);
                 await _clientMonthBalanceService.RebuildForRentalTransactionAsync(rentalId, connection, transaction);
                 await transaction.CommitAsync();
-                return true;
             }
             catch
             {
                 await transaction.RollbackAsync();
                 throw;
             }
+
+            // Fuera de la transacción ya confirmada: la auditoría nunca revierte ni falla el borrado.
+            await TryLogMovementActivityLazyAsync("DELETE", movementId, async () => (object?)new
+            {
+                MovementId = movementId,
+                RentalId = rentalId,
+                ClientId = await GetClientIdByRentalIdAsync(rentalId),
+                MovementType = movementType,
+                Concept = concept,
+                Amount = movementAmount,
+                Date = movementDate,
+                CoveredAmount = coveredAmount
+            }, new { Deleted = true });
+            return true;
         }
 
 
@@ -508,8 +607,19 @@ namespace GuardeSoftwareAPI.Services.accountMovement {
 
                 // 5. LA MAGIA: El Rebuild lee el movimiento nuevo y reconstruye todo el Excel solo.
                 await _clientMonthBalanceService.RebuildForRentalTransactionAsync(rentalId.Value, connection, transaction);
-                
+
                 await transaction.CommitAsync();
+
+                await TryLogMovementActivityAsync("CREATE", rentalId.Value, null, new
+                {
+                    Kind = "MANUAL",
+                    RentalId = rentalId.Value,
+                    ClientId = dto.ClientId,
+                    MovementType = movementType,
+                    Concept = dto.Concept,
+                    Amount = dto.Amount,
+                    Date = movDate
+                });
                 return movement;
             }
             catch (Exception ex)
@@ -643,6 +753,16 @@ namespace GuardeSoftwareAPI.Services.accountMovement {
 
                 result.CreatedDebits = result.Months.Count;
                 result.TotalAmount = result.Months.Sum(x => x.Amount);
+                await TryLogMovementActivityAsync("CREATE", rental.Id, null, new
+                {
+                    Kind = "PLAN",
+                    RentalId = rental.Id,
+                    ClientId = dto.ClientId,
+                    Concept = result.Months.Count == 0 ? "Pago planificado"
+                        : $"Pago planificado: {result.Months[0].Label} a {result.Months[^1].Label}",
+                    Months = result.Months.Select(m => new { m.Label, m.Amount }).ToList(),
+                    Amount = result.TotalAmount
+                });
                 return result;
             }
             catch

@@ -1,0 +1,79 @@
+<div class="bh-overlay">
+  <section class="bh-modal" role="dialog" aria-modal="true" aria-labelledby="bh-title" [attr.aria-busy]="loading"
+           [cdkTrapFocus]="true" [cdkTrapFocusAutoCapture]="true">
+
+    <!-- Cabecera Guarde: ícono azul sólido, título 800, ESC + cerrar -->
+    <header class="bh-header">
+      <span class="bh-header-icon" aria-hidden="true"><app-icon name="clock-clockwise" class="w-5 h-5"></app-icon></span>
+      <div class="bh-header-copy">
+        <p class="bh-eyebrow">CAJA · HISTORIAL DE SALDO</p>
+        <h2 id="bh-title" class="bh-title">
+          <span class="bh-title-bar" [style.backgroundColor]="accountColor" aria-hidden="true"></span>
+          <span class="bh-title-text">{{ accountName }}</span>
+        </h2>
+        <p class="bh-subtitle">Cada cambio con fecha, monto y quién lo hizo, en todos los meses</p>
+      </div>
+      <span class="bh-esc" aria-hidden="true">ESC</span>
+      <button type="button" class="bh-close" (click)="close()" [attr.aria-label]="'Cerrar el historial de saldo de ' + accountName">
+        <app-icon name="x" class="w-4 h-4"></app-icon>
+      </button>
+    </header>
+
+    <!-- Lista por día -->
+    <div class="bh-body" tabindex="0" role="region" aria-label="Cambios de saldo">
+      <div *ngIf="loading && entries.length === 0" class="bh-state" role="status">
+        <app-icon name="loader" class="w-5 h-5 bh-spin"></app-icon>
+        <p>Cargando historial…</p>
+      </div>
+
+      <div *ngIf="loadFailed && !loading" class="bh-state" role="alert">
+        <p>No se pudo cargar el historial.</p>
+        <button type="button" class="bh-retry" (click)="load()">Reintentar</button>
+      </div>
+
+      <div *ngIf="!loading && !loadFailed && entries.length === 0" class="bh-state">
+        <span class="bh-state-icon" aria-hidden="true"><app-icon name="clock-clockwise" class="w-5 h-5"></app-icon></span>
+        <p>Esta cuenta todavía no tiene cambios de saldo registrados</p>
+      </div>
+
+      <ng-container *ngIf="!loadFailed">
+        <section *ngFor="let group of groups; trackBy: trackByKey" class="bh-day">
+          <h3 class="bh-day-label">{{ group.label }}</h3>
+          <ol class="bh-list">
+            <li *ngFor="let e of group.entries; trackBy: trackById" class="bh-row" [class.is-fresh]="freshIds.has(e.id)">
+              <time class="bh-time" [attr.datetime]="e.changedAt">{{ e.changedAt | date:'HH:mm' }}</time>
+
+              <div class="bh-period">
+                <strong class="bh-period-month">{{ monthLabel(e) }}</strong>
+                <span *ngIf="sourceLabel(e)" class="bh-source">{{ sourceLabel(e) }}</span>
+              </div>
+
+              <div class="bh-user">
+                <span class="bh-avatar" aria-hidden="true">{{ initial(e.userName) }}</span>
+                <span class="bh-user-name">{{ e.userName }}</span>
+              </div>
+
+              <div class="bh-amounts">
+                <strong class="bh-new">{{ currencySymbol(e.currency) }} {{ e.newBalance | number:'1.2-2' }}</strong>
+                <span class="bh-change">
+                  <span class="bh-before">antes {{ currencySymbol(e.currency) }} {{ e.previousBalance | number:'1.2-2' }}</span>
+                  <span class="bh-delta" [class.is-up]="e.delta > 0" [class.is-down]="e.delta < 0">
+                    {{ e.delta > 0 ? '+' : e.delta < 0 ? '-' : '' }}{{ currencySymbol(e.currency) }} {{ (e.delta < 0 ? -e.delta : e.delta) | number:'1.2-2' }}
+                  </span>
+                </span>
+              </div>
+            </li>
+          </ol>
+        </section>
+      </ng-container>
+    </div>
+
+    <!-- Pie -->
+    <footer class="bh-footer">
+      <span class="bh-live"><span class="bh-live-dot" aria-hidden="true"></span>Se actualiza solo</span>
+      <span class="bh-count">
+        <span *ngIf="hitLimit">Últimos </span>{{ entries.length }} {{ entries.length === 1 ? 'cambio' : 'cambios' }}
+      </span>
+    </footer>
+  </section>
+</div>
